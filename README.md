@@ -81,7 +81,7 @@ Capture is speaker-silent: the gate mutes the element, and the probe stream is o
 
 ## Status
 
-Early development. The extension is functional as a local prototype; Firebase project credentials and production App Check attestation still need to be configured for cloud features.
+Early development. The local gate-first pipeline, list pre-screening, and Firebase AI Logic path are implemented. Cloud App Check is configured for local development with the debug provider; production attestation still needs a supported provider or a Cloud Function proxy.
 
 ## Development
 
@@ -90,6 +90,7 @@ Requirements: Node.js 20+, Chrome 139+ for on-device inference.
 ```bash
 npm install
 npm run build
+npm run eval   # regression check for the disclosure/merge rules
 ```
 
 Load the unpacked extension:
@@ -126,6 +127,8 @@ Automatic classification times out after 45 seconds and deep scans after 120 sec
 4. For local development, use the App Check debug provider and register the debug token in the Firebase console.
 
 Cloud features stay disabled until a config is present. Cohen degrades to heuristic classification rather than failing closed.
+
+Firebase AI Logic now enforces App Check. For local development, register the debug token from `src/config/firebase.local.ts` under **App Check → Apps → Manage debug tokens**; keep the token out of version control. If model calls fall back to heuristics, the badge and popup report `model unavailable`, and the options diagnostics show the underlying error.
 
 Production App Check from a `chrome-extension://` page needs a supported attestation strategy. The web reCAPTCHA provider loads a remote script that MV3's extension CSP blocks by default, so use a debug token for local development and validate your production provider before shipping.
 

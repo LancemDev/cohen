@@ -26,6 +26,7 @@
     "watch": "node build.mjs --watch",
     "typecheck": "tsc --noEmit",
     "check": "npm run typecheck && npm run build",
+    "eval": "node scripts/eval-verdict.mjs",
     "clean": "rm -rf dist"
   },
   "dependencies": {

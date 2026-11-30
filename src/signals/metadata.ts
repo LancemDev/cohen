@@ -52,6 +52,8 @@ const HUMAN_DESCRIPTION_PATTERNS: Pattern[] = [
   [/\b(spotify|bandcamp|apple music|vinyl|cd)\b/i, 'Description links to established release channels', -0.08],
 ];
 
+const AI_MUSIC_TOOL = /\b(suno|udio|riffusion|boomy|aiva|soundraw|mubert)\b/i;
+
 export function collectMetadataEvidence(metadata: TrackMetadata): SignalEvidence[] {
   const ctx: MatchContext = {
     title: metadata.title,
@@ -70,6 +72,15 @@ export function collectMetadataEvidence(metadata: TrackMetadata): SignalEvidence
 
   if (metadata.keywords.some((k) => /\b(ai music|suno|udio|ai generated)\b/i.test(k))) {
     evidence.push(makeEvidence('keyword-ai', 'Metadata keyword', 'Video keywords include AI-music terms', 0.25));
+  }
+
+  // A title that names a generative-music tool is a strong signal unless the
+  // title is clearly editorial ("How to use Suno", "Suno review").
+  const editorial = /\b(explained|documentary|tutorial|how\s+to|review|news|breakdown|interview|podcast|vs\.?)\b/i;
+  if (AI_MUSIC_TOOL.test(ctx.title) && !editorial.test(ctx.title)) {
+    evidence.push(
+      makeEvidence('title-tool-strong', 'Title signal', 'Title names an AI music tool', 0.2, true),
+    );
   }
 
   if (metadata.isMusicCategory === false) {
