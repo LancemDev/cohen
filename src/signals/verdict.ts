@@ -1,6 +1,12 @@
 import { collectMetadataEvidence, scoreMetadataEvidence } from './metadata';
 import type { AudioFeatures, Settings, SignalEvidence, TrackMetadata, Verdict, VerdictLabel } from '../utils/types';
 import { clamp, hashString } from '../utils/core';
+import { ALGORITHM_VERSION } from './version';
+
+const PRIOR_LOG_ODDS = -0.35;
+const METADATA_CAP = 2.6;
+const AUDIO_CAP = 0.5;
+const AUDIO_SCALE = 1.2;
 
 export function buildHeuristicVerdict(
   metadata: TrackMetadata,
@@ -18,19 +24,19 @@ export function buildHeuristicVerdict(
   const evidence = collectMetadataEvidence(metadata);
   if (audioFeatures) evidence.push(...audioEvidence(audioFeatures));
 
+  const strongAiDisclosure = hasStrongAiDisclosure(evidence);
   let score = scoreFromEvidence(evidence, audioFeatures);
-  let confidence = confidenceFromEvidence(evidence, audioFeatures);
-  let label = labelForScore(score, confidence, settings);
+  let confidence = confidenceFromEvidence(evidence, audioFeatures, strongAiDisclosure);
 
-  // An explicit disclosure ("made with Suno", "AI-generated", "AI cover", etc.)
-  // is stronger evidence than a single incidental keyword. Do not bury it under
-  // uncertainty.
-  const explicitAiDisclosure = evidence.some((e) => e.source === 'metadata' && e.weight >= 0.45);
-  if (explicitAiDisclosure && score >= settings.uncertainThreshold) {
-    confidence = Math.max(confidence, 0.7);
-    score = Math.max(score, settings.aiThreshold);
-    label = 'ai';
+  // A direct provenance disclosure ("made with Suno", "AI-generated") is not
+  // something an uncertain model may average away. Make it authoritative.
+  if (strongAiDisclosure) {
+    score = Math.max(score, 84);
+    confidence = Math.max(confidence, 0.82);
   }
+
+  let label = labelForScore(score, confidence, settings, strongAiDisclosure);
+
   const reasons = evidence
     .slice()
     .sort((a, b) => Math.abs(b.weight) - Math.abs(a.weight))
@@ -40,11 +46,12 @@ export function buildHeuristicVerdict(
   const noEvidence = reasons.length === 0;
   if (noEvidence) {
     reasons.push('No strong AI-music signals found in metadata; treating as unverified rather than certain.');
+    label = 'unverified';
   }
 
   return {
     videoId: metadata.videoId,
-    label: noEvidence ? 'unverified' : label,
+    label,
     aiScore: Math.round(score),
     confidence,
     summary: summaryFor(label, score, noEvidence),
@@ -54,39 +61,71 @@ export function buildHeuristicVerdict(
     analyzedAt: Date.now(),
     audioAnalyzed: Boolean(audioFeatures),
     metadataFingerprint: fingerprintMetadata(metadata),
+    algorithmVersion: ALGORITHM_VERSION,
+    stage: audioFeatures ? 'audio' : 'metadata',
   };
 }
 
 export function mergeVerdicts(base: Verdict, model: Verdict, settings: Settings): Verdict {
-  // Model verdict carries structured reasoning; heuristics provide hard signals.
+  // Model verdict carries structured reasoning; heuristics provide hard
+  // signals. Fuse them in log-odds space with per-family caps so one verbose
+  // model answer cannot drown out a direct disclosure.
   const evidence = dedupe([...base.evidence, ...model.evidence]);
-  const hasStrongMetadataAi = base.evidence.some((e) => e.weight >= 0.45);
-  const hasStrongMetadataHuman = base.evidence.some((e) => e.weight <= -0.2);
+  const strongAiDisclosure = hasStrongAiDisclosure(base.evidence);
+  const strongHumanEvidence = base.evidence.some(
+    (e) => e.source === 'metadata' && e.weight <= -0.18 && !strongAiDisclosure,
+  );
 
-  let score = model.aiScore * 0.7 + base.aiScore * 0.3;
-  if (hasStrongMetadataAi) score = Math.max(score, model.aiScore * 0.85 + 15);
-  if (hasStrongMetadataHuman && model.label !== 'ai') score = Math.min(score, model.aiScore * 0.85 + base.aiScore * 0.15);
+  const baseLogOdds = logit(base.aiScore / 100);
+  const modelLogOdds = logit(model.aiScore / 100);
 
-  score = clamp(score, 0, 100);
-  const confidence = clamp(model.confidence * 0.75 + base.confidence * 0.25, 0, 1);
-  let label = labelForScore(score, confidence, settings);
+  let fused =
+    clamp(baseLogOdds, -2.4, 2.4) * 0.35 + clamp(modelLogOdds, -3, 3) * 0.65;
 
-  // Do not auto-label as AI on weak confidence.
-  if (label === 'ai' && confidence < settings.minAiConfidence && !hasStrongMetadataAi) label = 'uncertain';
+  if (strongAiDisclosure) {
+    fused = Math.max(fused, logit(0.84));
+  } else if (strongHumanEvidence && model.label !== 'ai') {
+    // Do not let a model alone flip a video with concrete human-production
+    // credits into an AI verdict.
+    fused = Math.min(fused, Math.max(logit(0.42), baseLogOdds * 0.7));
+  }
+
+  const score = clamp(sigmoid(fused) * 100, 0, 100);
+
+  const agree = base.aiScore >= 50 === model.aiScore >= 50;
+  let confidence = agree
+    ? clamp(Math.max(model.confidence, base.confidence * 0.8) + 0.05, 0, 0.98)
+    : clamp(Math.max(model.confidence, base.confidence) * 0.8, 0, 0.9);
+
+  if (strongAiDisclosure) confidence = Math.max(confidence, 0.82);
+
+  const label = labelForScore(score, confidence, settings, strongAiDisclosure);
 
   const reasons = dedupeStrings([...model.reasons, ...base.reasons]).slice(0, 6);
+  if (strongAiDisclosure) {
+    reasons.unshift('Explicit AI disclosure in the metadata overrides the model’s uncertainty.');
+  }
+
   return {
     ...model,
     label,
     aiScore: Math.round(score),
     confidence,
     summary: summaryFor(label, score, false),
-    reasons,
+    reasons: reasons.slice(0, 6),
     evidence: evidence.slice(0, 12),
     source: model.source === 'on-device' ? 'hybrid' : model.source,
     analyzedAt: Date.now(),
     metadataFingerprint: base.metadataFingerprint,
+    algorithmVersion: ALGORITHM_VERSION,
+    stage: base.stage,
+    modelStatus: 'ok',
+    modelError: undefined,
   };
+}
+
+export function hasStrongAiDisclosure(evidence: SignalEvidence[]): boolean {
+  return evidence.some((e) => e.source === 'metadata' && e.strong === true);
 }
 
 function audioEvidence(f: AudioFeatures): SignalEvidence[] {
@@ -123,23 +162,50 @@ function audioEvidence(f: AudioFeatures): SignalEvidence[] {
 
 function scoreFromEvidence(evidence: SignalEvidence[], audioFeatures?: AudioFeatures): number {
   if (evidence.length === 0) return 50;
-  const base = scoreMetadataEvidence(evidence.filter((e) => e.source === 'metadata'));
-  const audioAdj = evidence.filter((e) => e.source === 'audio').reduce((s, e) => s + e.weight * 20, 0);
-  return clamp(base + audioAdj, 0, 100);
+  const metadata = evidence.filter((e) => e.source === 'metadata');
+  const audio = evidence.filter((e) => e.source === 'audio');
+
+  // Metadata keeps its current calibrated linear mapping, but bounded.
+  let logOdds = logit(scoreMetadataEvidence(metadata) / 100);
+  logOdds = clamp(logOdds, -METADATA_CAP, METADATA_CAP);
+
+  if (audio.length > 0) {
+    const audioLogOdds = audio.reduce((sum, e) => sum + e.weight, 0) * AUDIO_SCALE;
+    logOdds += clamp(audioLogOdds, -AUDIO_CAP, AUDIO_CAP);
+  }
+
+  return clamp(sigmoid(logOdds) * 100, 0, 100);
 }
 
-function confidenceFromEvidence(evidence: SignalEvidence[], audioFeatures?: AudioFeatures): number {
+function confidenceFromEvidence(
+  evidence: SignalEvidence[],
+  audioFeatures: AudioFeatures | undefined,
+  strongAiDisclosure: boolean,
+): number {
   const strength = evidence.reduce((s, e) => s + Math.abs(e.weight), 0);
-  let confidence = clamp(0.25 + strength * 0.18, 0.2, 0.92);
-  if (audioFeatures) confidence = clamp(confidence + 0.08, 0, 0.95);
+  let confidence = clamp(0.25 + strength * 0.6, 0.2, 0.92);
+  if (audioFeatures) confidence = clamp(confidence + 0.05, 0, 0.95);
+  if (strongAiDisclosure) confidence = Math.max(confidence, 0.82);
   return confidence;
 }
 
-function labelForScore(score: number, confidence: number, settings: Settings): VerdictLabel {
-  if (score >= settings.aiThreshold && confidence >= 0.45) return 'ai';
+/**
+ * The single place where a score becomes a label. No later stage may demote an
+ * AI verdict for low confidence; confidence is enforced here exactly once.
+ */
+function labelForScore(
+  score: number,
+  confidence: number,
+  settings: Settings,
+  hardAi = false,
+): VerdictLabel {
+  if (hardAi) return 'ai';
+  if (score >= settings.aiThreshold) {
+    return confidence >= settings.minAiConfidence ? 'ai' : 'uncertain';
+  }
   if (score >= settings.uncertainThreshold) return 'uncertain';
-  if (confidence < 0.35) return 'uncertain';
-  return 'human';
+  if (score <= 30 && confidence >= 0.35) return 'human';
+  return confidence < 0.35 ? 'uncertain' : 'human';
 }
 
 function summaryFor(label: VerdictLabel, score: number, noEvidence: boolean): string {
@@ -164,6 +230,9 @@ function trustedVerdict(metadata: TrackMetadata, reason: string): Verdict {
     analyzedAt: Date.now(),
     audioAnalyzed: false,
     metadataFingerprint: fingerprintMetadata(metadata),
+    algorithmVersion: ALGORITHM_VERSION,
+    stage: 'metadata',
+    modelStatus: 'ok',
   };
 }
 
@@ -180,6 +249,9 @@ function blockedVerdict(metadata: TrackMetadata, reason: string): Verdict {
     analyzedAt: Date.now(),
     audioAnalyzed: false,
     metadataFingerprint: fingerprintMetadata(metadata),
+    algorithmVersion: ALGORITHM_VERSION,
+    stage: 'metadata',
+    modelStatus: 'ok',
   };
 }
 
@@ -194,6 +266,15 @@ export function fingerprintMetadata(metadata: TrackMetadata): string {
       metadata.keywords.join('|'),
     ].join('\n'),
   );
+}
+
+function logit(probability: number): number {
+  const p = clamp(probability, 0.02, 0.98);
+  return Math.log(p / (1 - p));
+}
+
+function sigmoid(value: number): number {
+  return 1 / (1 + Math.exp(-value));
 }
 
 function dedupe(evidence: SignalEvidence[]): SignalEvidence[] {

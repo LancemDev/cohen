@@ -2,12 +2,24 @@ export type VerdictLabel = 'human' | 'ai' | 'uncertain' | 'unverified';
 
 export type VerdictSource = 'heuristic' | 'on-device' | 'cloud' | 'hybrid' | 'user';
 
+/** How much analysis a verdict is based on. Cache entries are stage-aware. */
+export type VerdictStage = 'metadata' | 'audio' | 'deep';
+
+/** Whether the Gemini model actually contributed to this verdict. */
+export type ModelStatus = 'ok' | 'unavailable' | 'not-configured';
+
 export interface SignalEvidence {
   id: string;
   label: string;
   detail: string;
   weight: number; // -1 (human) .. +1 (ai)
   source: 'metadata' | 'audio' | 'model' | 'cache' | 'user';
+  /**
+   * True only for a direct provenance disclosure ("made with Suno",
+   * "AI-generated"). Strong disclosures are authoritative and cannot be
+   * averaged away by a model that is unsure.
+   */
+  strong?: boolean;
 }
 
 export interface AudioFeatures {
@@ -55,6 +67,13 @@ export interface Verdict {
   audioAnalyzed: boolean;
   /** Identifies the metadata used for this verdict so cache entries cannot survive a metadata change. */
   metadataFingerprint?: string;
+  /** Scoring/extraction version that produced this verdict. */
+  algorithmVersion?: number;
+  /** Analysis depth; metadata cache must never satisfy a deep scan. */
+  stage?: VerdictStage;
+  /** Visible diagnostic: did the model run, or did we fall back to heuristics? */
+  modelStatus?: ModelStatus;
+  modelError?: string;
 }
 
 export interface Settings {

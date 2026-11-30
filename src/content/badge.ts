@@ -95,8 +95,15 @@ export function setBadgeVerdict(verdict: Verdict, settings: Settings): void {
     `Confidence ${(verdict.confidence * 100).toFixed(0)}%`,
     `Source ${verdict.source}`,
     verdict.audioAnalyzed ? 'audio analyzed' : 'metadata only',
+    verdict.modelStatus === 'unavailable'
+      ? 'model unavailable'
+      : verdict.modelStatus === 'not-configured'
+        ? 'model not configured'
+        : verdict.model ? `model ${verdict.model}` : null,
     new Date(verdict.analyzedAt).toLocaleTimeString(),
-  ].join(' · ');
+  ]
+    .filter(Boolean)
+    .join(' · ');
   setText('.cohen-meta', meta);
 
   const scanBtn = badge.querySelector<HTMLButtonElement>('[data-action="scan"]');

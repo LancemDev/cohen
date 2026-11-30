@@ -92,7 +92,13 @@ function renderVerdict(verdict: Verdict | null, tabTitle?: string): void {
   const score = verdict.label === 'unverified'
     ? 'Neutral 50/100 baseline (no evidence)'
     : `Score ${verdict.aiScore}/100`;
-  els.trackSummary.textContent = `${verdict.summary} ${score} · ${(verdict.confidence * 100).toFixed(0)}% confidence · ${verdict.source}.`;
+  const modelNote =
+    verdict.modelStatus === 'unavailable'
+      ? ` · model unavailable${verdict.modelError ? ` (${verdict.modelError})` : ''}`
+      : verdict.modelStatus === 'not-configured'
+        ? ' · model not configured'
+        : '';
+  els.trackSummary.textContent = `${verdict.summary} ${score} · ${(verdict.confidence * 100).toFixed(0)}% confidence · ${verdict.source}${modelNote}.`;
   for (const reason of verdict.reasons.slice(0, 4)) {
     const li = document.createElement('li');
     li.textContent = reason;

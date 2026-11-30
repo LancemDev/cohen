@@ -1,5 +1,9 @@
 import { DEFAULT_SETTINGS, type Settings, type Verdict, type VerdictLabel } from '../utils/types';
+import { ALGORITHM_VERSION } from '../signals/version';
 import { log, mergeSettings } from '../utils/core';
+
+/** Heuristic-only results expire quickly so the model gets another chance. */
+const HEURISTIC_TTL_HOURS = 1;
 
 const KEYS = {
   settings: 'settings',
@@ -36,8 +40,11 @@ export async function getVerdict(videoId: string): Promise<Verdict | null> {
   const cache = (data[KEYS.verdicts] as VerdictCache | undefined) ?? {};
   const verdict = cache[videoId] ?? null;
   // Verdicts created before metadata fingerprints were introduced can be
-  // paired with the wrong SPA video, so never serve them again.
-  return verdict?.metadataFingerprint ? verdict : null;
+  // paired with the wrong SPA video, so never serve them again. The same
+  // applies to verdicts produced by older scoring logic.
+  if (!verdict?.metadataFingerprint) return null;
+  if (verdict.algorithmVersion !== ALGORITHM_VERSION) return null;
+  return verdict;
 }
 
 export async function getVerdictCache(): Promise<VerdictCache> {
@@ -48,7 +55,14 @@ export async function getVerdictCache(): Promise<VerdictCache> {
 export async function putVerdict(verdict: Verdict, ttlHours: number): Promise<void> {
   const cache = await getVerdictCache();
   pruneCache(cache, ttlHours);
-  cache[verdict.videoId] = verdict;
+  const ttl = verdict.source === 'heuristic' ? Math.min(ttlHours, HEURISTIC_TTL_HOURS) : ttlHours;
+  cache[verdict.videoId] = {
+    ...verdict,
+    algorithmVersion: ALGORITHM_VERSION,
+  };
+  // Store the effective expiry so pruning does not need to re-derive it.
+  (cache[verdict.videoId] as Verdict & { expiresAt?: number }).expiresAt =
+    Date.now() + ttl * 60 * 60 * 1000;
   await chrome.storage.local.set({ [KEYS.verdicts]: cache });
 }
 
@@ -89,7 +103,9 @@ export async function clearVerdictCache(): Promise<void> {
 function pruneCache(cache: VerdictCache, ttlHours: number): void {
   const cutoff = Date.now() - ttlHours * 60 * 60 * 1000;
   for (const [id, verdict] of Object.entries(cache)) {
-    if (!verdict?.analyzedAt || verdict.analyzedAt < cutoff || !verdict.metadataFingerprint) {
+    const expiresAt = (verdict as Verdict & { expiresAt?: number } | undefined)?.expiresAt;
+    const expired = expiresAt ? Date.now() > expiresAt : !verdict?.analyzedAt || verdict.analyzedAt < cutoff;
+    if (expired || !verdict.metadataFingerprint || verdict.algorithmVersion !== ALGORITHM_VERSION) {
       delete cache[id];
     }
   }

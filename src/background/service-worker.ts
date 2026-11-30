@@ -91,9 +91,11 @@ async function classifyTrack(
   try {
     const channelTrust = await getChannelTrustFor(metadata.channelId);
     const heuristic = buildHeuristicVerdict(metadata, settings, audioFeatures, channelTrust);
+    heuristic.stage = audioFeatures ? 'audio' : 'metadata';
 
     // Hard trust/block decisions short-circuit.
     if (channelTrust) {
+      heuristic.modelStatus = 'ok';
       await putVerdict(heuristic, settings.cacheTtlHours);
       return { ok: true, verdict: heuristic };
     }
@@ -102,7 +104,7 @@ async function classifyTrack(
     if (
       cached &&
       !forceCloud &&
-      !audioFeatures &&
+      cached.stage === heuristic.stage &&
       isFresh(cached, settings) &&
       cached.metadataFingerprint === fingerprintMetadata(metadata)
     ) {
@@ -133,10 +135,14 @@ async function classifyTrack(
         }
         if (modelResult?.ok && modelResult.verdict) {
           verdict = mergeVerdicts(heuristic, modelResult.verdict, settings);
+          verdict.stage = heuristic.stage;
         } else {
+          const error = modelResult?.error || 'Model unavailable; using heuristic signals only.';
           log.warn('Model classification unavailable, using heuristics', modelResult?.error);
           verdict = {
             ...heuristic,
+            modelStatus: 'unavailable',
+            modelError: error,
             reasons: [
               ...heuristic.reasons,
               modelResult?.error ? `Model unavailable: ${modelResult.error}` : 'Model unavailable; using heuristic signals only.',
@@ -144,15 +150,19 @@ async function classifyTrack(
           };
         }
       } catch (err) {
+        const error = err instanceof Error ? err.message : String(err);
         log.warn('Classification fell back to heuristics', err);
         verdict = {
           ...heuristic,
+          modelStatus: 'unavailable',
+          modelError: error,
           reasons: [...heuristic.reasons, 'Model classification failed; using heuristic signals only.'].slice(0, 6),
         };
       }
     } else {
       verdict = {
         ...heuristic,
+        modelStatus: 'not-configured',
         summary: `${heuristic.summary} (Firebase not configured)`,
         reasons: [...heuristic.reasons, 'Configure Firebase AI Logic for on-device/cloud model classification.'].slice(0, 6),
       };
@@ -166,6 +176,8 @@ async function classifyTrack(
     try {
       const channelTrust = await getChannelTrustFor(metadata.channelId).catch(() => null);
       const fallback = buildHeuristicVerdict(metadata, settings, audioFeatures, channelTrust);
+      fallback.modelStatus = 'unavailable';
+      fallback.modelError = err instanceof Error ? err.message : String(err);
       fallback.reasons = [
         ...fallback.reasons,
         'Classification encountered an error; showing heuristic estimate.',
@@ -227,6 +239,7 @@ async function deepScan(
 
     const channelTrust = await getChannelTrustFor(metadata.channelId);
     const heuristic = buildHeuristicVerdict(metadata, settings, capture.features, channelTrust);
+    heuristic.stage = 'deep';
     if (channelTrust) {
       await putVerdict(heuristic, settings.cacheTtlHours);
       return { ok: true, verdict: heuristic };
@@ -258,15 +271,19 @@ async function deepScan(
       if (modelResult?.ok && modelResult.verdict) {
         verdict = mergeVerdicts(heuristic, modelResult.verdict, settings);
         verdict.audioAnalyzed = true;
+        verdict.stage = 'deep';
       } else {
         verdict = {
           ...heuristic,
           audioAnalyzed: true,
+          stage: 'deep',
+          modelStatus: 'unavailable',
+          modelError: modelResult?.error || 'Model unavailable during deep scan.',
           reasons: [...heuristic.reasons, modelResult?.error || 'Model unavailable during deep scan.'].slice(0, 6),
         };
       }
     } else {
-      verdict = { ...heuristic, audioAnalyzed: true };
+      verdict = { ...heuristic, audioAnalyzed: true, stage: 'deep', modelStatus: 'not-configured' };
     }
 
     log.info('deep scan complete', metadata.videoId, verdict.label, verdict.source);
@@ -279,6 +296,8 @@ async function deepScan(
 }
 
 function isFresh(verdict: Verdict, settings: Settings): boolean {
+  const expiresAt = (verdict as Verdict & { expiresAt?: number }).expiresAt;
+  if (expiresAt) return Date.now() < expiresAt;
   const ageMs = Date.now() - verdict.analyzedAt;
   return ageMs < settings.cacheTtlHours * 60 * 60 * 1000;
 }
