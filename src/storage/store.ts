@@ -90,6 +90,7 @@ export async function overrideVerdict(
     ].slice(0, 12),
     source: 'user',
     analyzedAt: Date.now(),
+    algorithmVersion: ALGORITHM_VERSION,
   };
   cache[videoId] = next;
   await chrome.storage.local.set({ [KEYS.verdicts]: cache });

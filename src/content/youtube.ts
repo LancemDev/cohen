@@ -111,6 +111,7 @@ async function onNavigation(): Promise<void> {
   if (!metadata || metadata.videoId !== currentVideoId) {
     log.warn('metadata did not match current video', videoId, metadata?.videoId ?? 'none', metadata?.title ?? '');
     setBadgeError('Could not read matching video metadata. Refresh the page and try again.');
+    releaseGate();
     return;
   }
   currentMetadata = metadata;
