@@ -188,7 +188,7 @@ async function classifyTrack(
             modelError: error,
             reasons: [
               ...heuristic.reasons,
-              modelResult?.error ? `Model unavailable: ${modelResult.error}` : 'Model unavailable; using heuristic signals only.',
+              modelUnavailableReason(settings, modelResult?.error),
             ].slice(0, 6),
           };
         }
@@ -199,7 +199,7 @@ async function classifyTrack(
           ...heuristic,
           modelStatus: 'unavailable',
           modelError: error,
-          reasons: [...heuristic.reasons, 'Model classification failed; using heuristic signals only.'].slice(0, 6),
+          reasons: [...heuristic.reasons, modelUnavailableReason(settings, error)].slice(0, 6),
         };
       }
     } else {
@@ -333,7 +333,10 @@ async function deepScan(
           stage: 'deep',
           modelStatus: 'unavailable',
           modelError: modelResult?.error || 'Model unavailable during deep scan.',
-          reasons: [...heuristic.reasons, modelResult?.error || 'Model unavailable during deep scan.'].slice(0, 6),
+          reasons: [
+            ...heuristic.reasons,
+            modelUnavailableReason(settings, modelResult?.error || 'Model unavailable during deep scan.'),
+          ].slice(0, 6),
         };
       }
     } else {
@@ -348,6 +351,13 @@ async function deepScan(
     log.error('deepScan failed', err);
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
+}
+
+function modelUnavailableReason(settings: Settings, error?: string): string {
+  const hint = settings.cloudEscalation
+    ? 'Cloud model unavailable: check App Check and that Firebase AI Logic is enabled.'
+    : 'On-device model unavailable: enable “Cloud fallback” in Cohen’s popup, or set up Gemini Nano.';
+  return error ? `Model unavailable: ${error}. ${hint}` : hint;
 }
 
 function isFresh(verdict: Verdict, settings: Settings): boolean {
