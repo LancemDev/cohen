@@ -30,6 +30,10 @@ interface CacheEntry {
 const cache = new Map<string, CacheEntry>();
 let unavailableUntil = 0;
 const RETRY_AFTER_MS = 5 * 60 * 1000;
+// The playback gate is muted while this runs. Do not let a cold Firestore
+// connection hold the user in silence; the lookup promise keeps running and
+// fills the cache for the next navigation.
+const LOOKUP_TIMEOUT_MS = 1500;
 
 /**
  * Read the curated shared lists. This is intentionally best-effort: a missing
@@ -40,6 +44,14 @@ export async function lookupKnownEntity(metadata: TrackMetadata): Promise<KnownL
   if (!isFirebaseConfigured()) return { video: null, channel: null };
   if (Date.now() < unavailableUntil) return { video: null, channel: null };
 
+  const result = await withTimeout(lookupWork(metadata), LOOKUP_TIMEOUT_MS);
+  if (result === 'timeout') {
+    return { video: null, channel: null, error: 'Shared lookup timed out' };
+  }
+  return result;
+}
+
+async function lookupWork(metadata: TrackMetadata): Promise<KnownLookup> {
   try {
     await ensureAnonymousAuth();
   } catch (err) {
@@ -69,6 +81,22 @@ export async function lookupKnownEntity(metadata: TrackMetadata): Promise<KnownL
     channel: channelResult.status === 'fulfilled' ? channelResult.value : null,
     error,
   };
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | 'timeout'> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => resolve('timeout'), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
 }
 
 export async function reportVerdict(metadata: TrackMetadata, verdict: Verdict): Promise<boolean> {
