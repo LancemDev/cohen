@@ -88,6 +88,8 @@ export interface Settings {
   showBadge: boolean;
   /** Silence playback until the track has been checked, then release or skip. */
   gatePlayback: boolean;
+  /** Capture a short silent sample of the track's audio during the gate. */
+  probeAudio: boolean;
   /** Hide explicit AI-music cards in search results, playlists, and queues. */
   screenLists: boolean;
   debugLogging: boolean;
@@ -104,6 +106,7 @@ export const DEFAULT_SETTINGS: Settings = {
   cacheTtlHours: 24 * 7,
   showBadge: true,
   gatePlayback: true,
+  probeAudio: true,
   screenLists: true,
   debugLogging: false,
 };
@@ -112,6 +115,8 @@ export interface ClassificationRequest {
   type: 'CLASSIFY_TRACK';
   metadata: TrackMetadata;
   audioFeatures?: AudioFeatures;
+  audioBase64?: string;
+  audioMimeType?: string;
   forceCloud?: boolean;
 }
 

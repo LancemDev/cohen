@@ -5,6 +5,7 @@ const els = {
   autoMuteAi: document.getElementById('autoMuteAi') as HTMLInputElement,
   autoSkipAi: document.getElementById('autoSkipAi') as HTMLInputElement,
   gatePlayback: document.getElementById('gatePlayback') as HTMLInputElement,
+  probeAudio: document.getElementById('probeAudio') as HTMLInputElement,
   screenLists: document.getElementById('screenLists') as HTMLInputElement,
   cloudEscalation: document.getElementById('cloudEscalation') as HTMLInputElement,
   trackLabel: document.getElementById('track-label') as HTMLElement,
@@ -56,10 +57,11 @@ function bindSettings(settings: Settings): void {
   els.autoMuteAi.checked = settings.autoMuteAi;
   els.autoSkipAi.checked = settings.autoSkipAi;
   els.gatePlayback.checked = settings.gatePlayback;
+  els.probeAudio.checked = settings.probeAudio;
   els.screenLists.checked = settings.screenLists;
   els.cloudEscalation.checked = settings.cloudEscalation;
 
-  for (const key of ['enabled', 'autoMuteAi', 'autoSkipAi', 'gatePlayback', 'screenLists', 'cloudEscalation'] as const) {
+  for (const key of ['enabled', 'autoMuteAi', 'autoSkipAi', 'gatePlayback', 'probeAudio', 'screenLists', 'cloudEscalation'] as const) {
     els[key].addEventListener('change', async () => {
       await chrome.runtime.sendMessage({
         type: 'SET_SETTINGS',

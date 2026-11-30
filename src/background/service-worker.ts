@@ -64,8 +64,19 @@ onBackgroundMessage(async (message: BackgroundMessage, sender) => {
       return { ok: true, trust };
     }
     case 'CLASSIFY_TRACK':
-      log.info('classify request', message.metadata.videoId, message.metadata.title);
-      return classifyTrack(message.metadata, settings, message.audioFeatures, message.forceCloud);
+      log.info('classify request', message.metadata.videoId, message.metadata.title, {
+        features: Boolean(message.audioFeatures),
+        clip: Boolean(message.audioBase64),
+      });
+      return classifyTrack(
+        message.metadata,
+        settings,
+        message.audioFeatures,
+        message.forceCloud,
+        message.audioBase64 && message.audioMimeType
+          ? { base64: message.audioBase64, mimeType: message.audioMimeType }
+          : undefined,
+      );
     case 'DEEP_SCAN': {
       const tabId = message.tabId || sender.tab?.id;
       if (!tabId) return { ok: false, error: 'Missing tabId for deep scan' };
@@ -87,6 +98,7 @@ async function classifyTrack(
   settings: Settings,
   audioFeatures?: import('../utils/types').AudioFeatures,
   forceCloud?: boolean,
+  audio?: { base64: string; mimeType: string },
 ): Promise<{ ok: boolean; verdict?: Verdict; error?: string }> {
   try {
     const channelTrust = await getChannelTrustFor(metadata.channelId);
@@ -120,6 +132,8 @@ async function classifyTrack(
           type: 'OFFSCREEN_CLASSIFY',
           metadata,
           audioFeatures,
+          audioBase64: audio?.base64,
+          audioMimeType: audio?.mimeType,
           settings,
         })) as { ok: boolean; verdict?: Verdict; error?: string };
         if (modelResult?.error?.includes('Unknown offscreen message')) {
@@ -130,6 +144,8 @@ async function classifyTrack(
             type: 'OFFSCREEN_CLASSIFY',
             metadata,
             audioFeatures,
+            audioBase64: audio?.base64,
+            audioMimeType: audio?.mimeType,
             settings,
           })) as { ok: boolean; verdict?: Verdict; error?: string };
         }

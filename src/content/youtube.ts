@@ -1,5 +1,6 @@
 import { ensureBadge, removeBadge, setBadgeError, setBadgeHidden, setBadgeLoading, setBadgeVerdict } from './badge';
 import { extractTrackMetadata, getCurrentVideoId, waitForMetadata } from './metadata';
+import { probeAudio } from './probe';
 import { scanListsNow, startListScreening } from './screener';
 import { log, setDebugLogging, withTimeout } from '../utils/core';
 import type { BackgroundMessage, Settings, TrackMetadata, Verdict } from '../utils/types';
@@ -113,6 +114,28 @@ async function onNavigation(): Promise<void> {
   }
   currentMetadata = metadata;
 
+  let audioFeatures: import('../utils/types').AudioFeatures | undefined;
+  let audioBase64: string | undefined;
+  let audioMimeType: string | undefined;
+
+  // A short silent sample runs while the gate holds playback. It is skipped for
+  // clearly non-music videos so normal browsing is not slowed down.
+  if (settings.probeAudio && isMusicLikely(metadata)) {
+    setBadgeLoading('Sampling audio silently…');
+    const probe = await probeAudio(3500, settings.cloudEscalation);
+    if (token !== navigationToken || metadata.videoId !== currentVideoId) return;
+    if (probe) {
+      audioFeatures = probe.features;
+      audioBase64 = probe.audioBase64;
+      audioMimeType = probe.mimeType;
+      log.debug('audio probe complete', videoId, {
+        rms: probe.features.rms,
+        flatness: probe.features.spectralFlatness,
+        clip: Boolean(probe.audioBase64),
+      });
+    }
+  }
+
   setBadgeLoading('Classifying track…');
   log.info('classification started', videoId, metadata.title);
   try {
@@ -120,8 +143,11 @@ async function onNavigation(): Promise<void> {
       sendMessage<{ ok: boolean; verdict?: Verdict; error?: string }>({
         type: 'CLASSIFY_TRACK',
         metadata,
+        audioFeatures,
+        audioBase64,
+        audioMimeType,
       }),
-      30000,
+      45000,
       'Classification',
     );
 
@@ -293,6 +319,15 @@ function restoreMute(video?: HTMLVideoElement | null): void {
     el.muted = false;
   }
   mutedByCohen = false;
+}
+
+function isMusicLikely(metadata: TrackMetadata): boolean {
+  if (metadata.isMusicCategory === true) return true;
+  if (metadata.isMusicCategory === false) return false;
+  const blob = `${metadata.title} ${metadata.channelName} ${metadata.description} ${metadata.keywords.join(' ')}`;
+  return /\b(music|song|songs|track|tracks|audio|cover|covers|remix|lyrics|album|single|beat|instrumental|vocals?)\b/i.test(
+    blob,
+  );
 }
 
 function updateBadgeVisibility(): void {
