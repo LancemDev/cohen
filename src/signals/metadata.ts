@@ -10,8 +10,11 @@ type Pattern = [RegExp, string, number, boolean?];
 
 const AI_TITLE_PATTERNS: Pattern[] = [
   [/\b(ai|a\.i\.)\s*(cover|version|remix|song|music|track|generated)\b/i, 'Title references AI-generated music', 0.45],
-  [/\b(suno|udio|riffusion|boomy|aiva|soundraw|mubert)\b/i, 'Title references an AI music tool', 0.5],
+  [/\b(ai|a\.i\.)\s*cover\b/i, 'Title says the cover is AI-generated', 0.5, true],
   [/\b(ai\s*artist|ai\s*singer|ai\s*voice)\b/i, 'Title references an AI artist or voice', 0.35],
+  [/\b(suno|udio|riffusion|boomy|aiva|soundraw|mubert)\b/i, 'Title references an AI music tool', 0.5],
+  [/\b(suno|udio)\b.*\b(song|track|music|cover|remix|beat)\b/i, 'Title pairs an AI music tool with a release', 0.55, true],
+  [/\b(song|track|music|cover|remix|beat)\b.*\b(suno|udio)\b/i, 'Title pairs a release with an AI music tool', 0.55, true],
   [/\bmade\s+with\s+(suno|udio|ai)\b/i, 'Title says track was made with AI', 0.55, true],
   [/\bai[- ]generated\b/i, 'Title explicitly says AI-generated', 0.6, true],
   [/\b(generated|created|produced)\s+(by|with|using)\s+(ai|a\.i\.)\b/i, 'Title states AI generated the track', 0.55, true],

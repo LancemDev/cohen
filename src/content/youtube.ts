@@ -2,6 +2,7 @@ import { ensureBadge, removeBadge, setBadgeError, setBadgeHidden, setBadgeLoadin
 import { extractTrackMetadata, getCurrentVideoId, waitForMetadata } from './metadata';
 import { probeAudio } from './probe';
 import { scanListsNow, startListScreening } from './screener';
+import { fingerprintMetadata } from '../signals/verdict';
 import { log, setDebugLogging, withTimeout } from '../utils/core';
 import type { BackgroundMessage, Settings, TrackMetadata, Verdict } from '../utils/types';
 
@@ -113,6 +114,28 @@ async function onNavigation(): Promise<void> {
     return;
   }
   currentMetadata = metadata;
+
+  // A fresh cache hit lets us release the gate immediately; do not spend time
+  // (or audio) re-probing a track we already classified from identical metadata.
+  try {
+    const cached = await sendMessage<{ ok: boolean; verdict?: Verdict | null }>(
+      { type: 'GET_VERDICT', videoId } as BackgroundMessage,
+    );
+    if (
+      token === navigationToken &&
+      metadata.videoId === currentVideoId &&
+      cached?.verdict &&
+      cached.verdict.metadataFingerprint === fingerprintMetadata(metadata)
+    ) {
+      currentVerdict = cached.verdict;
+      if (settings) setBadgeVerdict(cached.verdict, settings);
+      applyVerdictActions(cached.verdict);
+      log.info('served cached verdict', videoId, cached.verdict.label, cached.verdict.source);
+      return;
+    }
+  } catch {
+    // Cache lookup is best-effort; continue with a fresh classification.
+  }
 
   let audioFeatures: import('../utils/types').AudioFeatures | undefined;
   let audioBase64: string | undefined;
