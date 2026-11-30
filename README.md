@@ -81,6 +81,7 @@ Capture is speaker-silent: the gate mutes the element, and the probe stream is o
 - Cloud escalation is opt-in. When it is enabled, metadata can fall back to the cloud and the short WAV clip from a probe or deep scan can be uploaded.
 - Verdicts and settings are stored in `chrome.storage.local`; nothing is synced by default.
 - Shared-list reads use an anonymous Firebase uid. Manual overrides are written as anonymous reports (video ID, channel ID, label, score, reasons). No account or email is required.
+- Metadata classification prefers on-device Gemini Nano and falls back to Gemini cloud when Nano is unavailable. Audio clips are uploaded only when **Upload audio for deep scan** is enabled.
 
 ## Status
 
@@ -182,7 +183,7 @@ Settings live in the extension's options page:
 - whether to hide explicit AI-music cards in search and queues
 - sensitivity thresholds
 - automatic mute and skip
-- cloud escalation and minimum AI confidence
+- audio upload for deep-scan analysis and minimum AI confidence
 - cache lifetime
 - debug logging
 - trusted and blocked channel rules
@@ -195,7 +196,8 @@ Settings live in the extension's options page:
 - The neutral score for no evidence is 50, not a 50% AI probability. Cohen shows `—` for this state.
 - Heavily produced human music can look synthetic; well-produced AI music can look human.
 - YouTube's DOM changes; selectors may need maintenance.
-- On-device inference requires supported hardware and a downloaded model. The UI reports when the local model is unavailable.
+- On-device inference requires supported hardware and a downloaded model. Metadata classification falls back to Gemini cloud when it is unavailable.
+- Gemini model names are retired periodically. Update `CLOUD_MODEL` in `src/ai/classifier.ts` if the cloud call returns a model-not-found error.
 - Audio analysis is strongest in the cloud; on-device Gemini Nano cannot accept audio, so it receives acoustic features as text.
 - If the playback gate is disabled or times out, playback may start before the verdict is ready.
 - The extension does not download, fingerprint, or redistribute copyrighted audio.

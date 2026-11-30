@@ -82,7 +82,7 @@ export interface Settings {
   autoSkipAi: boolean;
   aiThreshold: number; // score >= threshold => ai action
   uncertainThreshold: number; // below aiThreshold, >= uncertainThreshold => uncertain
-  cloudEscalation: boolean; // allow cloud fallback / audio upload
+  cloudEscalation: boolean; // allow deep scans to upload a short audio clip
   minAiConfidence: number; // minimum confidence before labeling a verdict AI
   cacheTtlHours: number;
   showBadge: boolean;

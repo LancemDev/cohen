@@ -353,10 +353,8 @@ async function deepScan(
   }
 }
 
-function modelUnavailableReason(settings: Settings, error?: string): string {
-  const hint = settings.cloudEscalation
-    ? 'Cloud model unavailable: check App Check and that Firebase AI Logic is enabled.'
-    : 'On-device model unavailable: enable “Cloud fallback” in Cohen’s popup, or set up Gemini Nano.';
+function modelUnavailableReason(_settings: Settings, error?: string): string {
+  const hint = 'Check App Check, Firebase AI Logic, and the Gemini model name.';
   return error ? `Model unavailable: ${error}. ${hint}` : hint;
 }
 

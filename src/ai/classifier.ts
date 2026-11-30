@@ -10,6 +10,10 @@ import type { AudioFeatures, Settings, TrackMetadata, Verdict, VerdictLabel } fr
 import { clamp, log } from '../utils/core';
 import { ALGORITHM_VERSION } from '../signals/version';
 
+// Gemini model names are retired regularly. This is the current general-purpose
+// lite model and it accepts both text and short audio clips.
+const CLOUD_MODEL = 'gemini-3.5-flash-lite';
+
 const VERDICT_SCHEMA = Schema.object({
   properties: {
     label: Schema.enumString({ enum: ['human', 'ai', 'uncertain'] }),
@@ -46,18 +50,16 @@ export async function classifyTrack(args: {
   const ai = getAIService();
 
   const useCloudAudio = Boolean(audio) && settings.cloudEscalation;
-  // On-device inference cannot accept audio. Use cloud-only inference for audio
-  // clips, and keep metadata inference on-device unless the user opted into cloud.
-  const mode = useCloudAudio
-    ? InferenceMode.ONLY_IN_CLOUD
-    : settings.cloudEscalation
-      ? InferenceMode.PREFER_ON_DEVICE
-      : InferenceMode.ONLY_ON_DEVICE;
+  // Metadata classification always prefers the on-device model but falls back
+  // to Gemini cloud, because on-device Nano is unavailable on most desktops.
+  // Audio clips can only be analyzed in the cloud, and uploading them remains
+  // opt-in via the cloud-escalation setting.
+  const mode = useCloudAudio ? InferenceMode.ONLY_IN_CLOUD : InferenceMode.PREFER_ON_DEVICE;
 
   const model = getGenerativeModel(ai, {
     mode,
     inCloudParams: {
-      model: useCloudAudio ? 'gemini-2.5-flash' : 'gemini-2.5-flash-lite',
+      model: CLOUD_MODEL,
       generationConfig: {
         responseMimeType: 'application/json',
         responseSchema: VERDICT_SCHEMA,
@@ -109,11 +111,7 @@ export async function classifyTrack(args: {
       source: 'model' as const,
     })),
     source,
-    model: useCloudAudio
-      ? 'gemini-2.5-flash'
-      : settings.cloudEscalation
-        ? 'gemini-2.5-flash-lite/hybrid'
-        : 'gemini-nano/on-device',
+    model: source === 'on-device' ? 'gemini-nano/on-device' : CLOUD_MODEL,
     analyzedAt: Date.now(),
     audioAnalyzed: Boolean(useCloudAudio || audioFeatures),
     algorithmVersion: ALGORITHM_VERSION,

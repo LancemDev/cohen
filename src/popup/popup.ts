@@ -38,7 +38,7 @@ async function init(): Promise<void> {
       setStatus(
         current.cloudEscalation
           ? 'Deep scan started. Check the badge on the video.'
-          : 'Deep scan started with local audio features only. Enable Cloud escalation for AI audio analysis.',
+          : 'Deep scan started with local audio features only. Enable “Upload audio for deep scan” for AI audio analysis.',
       );
       setTimeout(() => void refreshTrack(), 2500);
       setTimeout(() => void refreshTrack(), 12000);
