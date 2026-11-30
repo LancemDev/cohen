@@ -19,6 +19,8 @@ Cohen is a personal filter, not a judge. It shows its evidence, exposes its conf
 ## What it does
 
 - Detects the currently playing YouTube track and screens it automatically.
+- **Gates playback first**: the player is silenced while Cohen reads metadata and (optionally) samples a few seconds of audio, then unmutes, skips, or stays muted based on the verdict — so you do not hear a track before it is checked.
+- Pre-screens search results, playlists, and the queue locally, hiding cards that explicitly disclose AI music.
 - Combines metadata, channel provenance, acoustic features, and model reasoning into a single verdict: **Human**, **AI**, or **Uncertain**.
 - Shows a compact badge on the player with the score and the reasons behind it.
 - Can mute or skip tracks classified as AI.
@@ -26,31 +28,39 @@ Cohen is a personal filter, not a judge. It shows its evidence, exposes its conf
 - Remembers verdicts and lets you mark a channel as trusted or blocked, with channel rules managed in settings.
 - Works offline for the on-device path once the model is available.
 
+Direct provenance disclosures such as “made with Suno” or “AI-generated” are authoritative: they cannot be averaged away by an uncertain model.
+
 ## How it works
 
 ```
 YouTube page
    │  metadata (title, channel, description, duration)
    ▼
-Content script ──► service worker ──► verdict cache
-                        │
-                        ├─ contextual heuristics
-                        │     keywords, channel provenance, upload patterns
-                        │
-                        ├─ on-device Gemini Nano (Firebase AI Logic)
-                        │     text + acoustic features → structured verdict
-                        │     free, private, offline
-                        │
-                        └─ cloud Gemini (Firebase AI Logic fallback)
-                              short audio clip for ambiguous tracks
-                              explicit opt-in
+MAIN-world bridge ── ytInitialPlayerResponse / getPlayerResponse()
+   │
+Content script ──► gate playback (mute) ──► silent audio probe (optional)
+   │                                              │
+   │                                              ▼
+   ▼                                     service worker ──► verdict cache
+list pre-screen (search/queue)                 │
+   │                                           ├─ contextual heuristics
+   │                                           │     disclosure floor, channel provenance
+   │                                           │
+   │                                           ├─ on-device Gemini Nano (Firebase AI Logic)
+   │                                           │     text + acoustic features → structured verdict
+   │                                           │
+   │                                           └─ cloud Gemini (Firebase AI Logic fallback)
+   │                                                 short audio clip for ambiguous tracks
+   │                                                 explicit opt-in
+   ▼
+unmute / keep muted / skip
 ```
 
-The model is asked for a conservative, evidence-based verdict with structured JSON output. Cohen fuses that with deterministic signals and never presents a coin flip as certainty.
+The model is asked for a conservative, evidence-based verdict with structured JSON output. Cohen fuses that with deterministic signals in log-odds space, with a hard floor for explicit disclosures, and never presents a coin flip as certainty.
 
 ## Acoustic features
 
-Audio scanning is user-initiated. A short tab-audio clip is analyzed locally for:
+Audio scanning can run automatically during the playback gate, or on demand via **Deep scan**. A short sample is captured with `HTMLMediaElement.captureStream()` and analyzed locally for:
 
 - RMS energy and dynamic range
 - spectral centroid, flatness, and rolloff
@@ -59,14 +69,14 @@ Audio scanning is user-initiated. A short tab-audio clip is analyzed locally for
 - tempo estimate and rhythmic stability
 - stereo width
 
-These features are weak evidence on their own. They exist to give the model measurable context, not to claim forensic certainty.
+Capture is speaker-silent: the gate mutes the element, and the probe stream is only decoded for features. These features are weak evidence on their own. They exist to give the model measurable context, not to claim forensic certainty.
 
 ## Privacy
 
-- Automatic screening uses page metadata only.
-- Audio is captured only when you explicitly start a deep scan.
+- Automatic screening reads page metadata and may capture a few seconds of the current track's audio locally.
+- Audio is never played through an extra output; the probe is decoded for features only.
 - On-device inference sends nothing off the machine.
-- Cloud escalation is opt-in. When it is enabled, metadata can fall back to the cloud and deep scans can upload the short WAV clip being analyzed.
+- Cloud escalation is opt-in. When it is enabled, metadata can fall back to the cloud and the short WAV clip from a probe or deep scan can be uploaded.
 - Verdicts and settings are stored in `chrome.storage.local`; nothing is synced by default.
 
 ## Status
@@ -106,7 +116,7 @@ You can also enable **Debug logging** in Options to include debug-only lines in 
 - **Options page**: open options → DevTools → Console.
 - **Offscreen model/audio work**: if Chrome lists it, use **Inspect views** for the offscreen document; otherwise open `chrome-extension://<extension-id>/offscreen/offscreen.html` in a tab. The offscreen page is normally invisible; the visible panel is only for debugging, so close that tab before testing classification.
 
-Automatic classification times out after 30 seconds and deep scans after 120 seconds, so the badge should not stay in a loading state indefinitely.
+Automatic classification times out after 45 seconds and deep scans after 120 seconds, so the badge should not stay in a loading state indefinitely.
 
 ### Firebase setup
 
@@ -124,6 +134,9 @@ Production App Check from a `chrome-extension://` page needs a supported attesta
 Settings live in the extension's options page:
 
 - enable or disable screening
+- whether to silence playback until a track is checked
+- whether to sample a short silent audio clip during the gate
+- whether to hide explicit AI-music cards in search and queues
 - sensitivity thresholds
 - automatic mute and skip
 - cloud escalation and minimum AI confidence
@@ -134,13 +147,14 @@ Settings live in the extension's options page:
 ## Limitations
 
 - AI-music detection is probabilistic. No public, universal provenance signal exists for arbitrary audio.
-- Automatic screening reads metadata only. Undisclosed AI music often has no AI terms in its title, channel, description, or keywords, so it can legitimately come back **unverified**.
+- Undisclosed AI music often has no AI terms in its title, channel, description, or keywords, so it can legitimately come back **unverified**.
+- List pre-screening is deliberately conservative: it hides only explicit disclosures or obvious AI-music channels, and skips editorial content such as tutorials and documentaries.
 - The neutral score for no evidence is 50, not a 50% AI probability. Cohen shows `—` for this state.
 - Heavily produced human music can look synthetic; well-produced AI music can look human.
 - YouTube's DOM changes; selectors may need maintenance.
 - On-device inference requires supported hardware and a downloaded model. The UI reports when the local model is unavailable.
-- Listening to the track is the strongest available signal. Deep scan audio analysis requires Cloud escalation because on-device Gemini Nano cannot accept audio.
-- Tab capture requires an explicit extension invocation on the tab. Opening the popup and using **Deep scan current track** is the most reliable flow.
+- Audio analysis is strongest in the cloud; on-device Gemini Nano cannot accept audio, so it receives acoustic features as text.
+- If the playback gate is disabled or times out, playback may start before the verdict is ready.
 - The extension does not download, fingerprint, or redistribute copyrighted audio.
 
 ## License

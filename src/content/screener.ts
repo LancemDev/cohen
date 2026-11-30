@@ -24,6 +24,8 @@ const MUSIC_CONTEXT =
 
 const AI_TOOL = /\b(suno|udio|riffusion|boombot|aiva|soundraw|mubert)\b/i;
 const AI_CHANNEL = /\b(ai\s*music|ai\s*songs|ai\s*covers?|suno|udio|synthetic\s*music)\b/i;
+const EDITORIAL_CONTEXT =
+  /\b(explained|documentary|tutorial|how\s+to|review|news|breakdown|behind\s+the\s+scenes|interview|podcast)\b/i;
 
 let observer: MutationObserver | null = null;
 let debounceTimer: number | null = null;
@@ -112,9 +114,10 @@ function screenCard(card: HTMLElement): void {
   const aiChannel = AI_CHANNEL.test(channel);
 
   const shouldHide =
-    (strong && musicContext) ||
-    (toolInTitle && (musicContext || aiChannel)) ||
-    (aiChannel && musicContext);
+    !EDITORIAL_CONTEXT.test(title) &&
+    ((strong && musicContext) ||
+      (toolInTitle && (musicContext || aiChannel)) ||
+      (aiChannel && musicContext));
 
   if (shouldHide) hideCard(card, evidence);
   else restoreCard(card);

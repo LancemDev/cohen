@@ -15,7 +15,7 @@ let gateActive = false;
 let navigationToken = 0;
 
 /** How long we will hold the gate if classification never returns. */
-const GATE_TIMEOUT_MS = 10000;
+const GATE_TIMEOUT_MS = 30000;
 
 init().catch((err) => console.error('[cohen] init failed', err));
 
