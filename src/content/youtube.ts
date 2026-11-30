@@ -1,5 +1,6 @@
 import { ensureBadge, removeBadge, setBadgeError, setBadgeHidden, setBadgeLoading, setBadgeVerdict } from './badge';
 import { extractTrackMetadata, getCurrentVideoId, waitForMetadata } from './metadata';
+import { scanListsNow, startListScreening } from './screener';
 import { log, setDebugLogging, withTimeout } from '../utils/core';
 import type { BackgroundMessage, Settings, TrackMetadata, Verdict } from '../utils/types';
 
@@ -21,11 +22,13 @@ async function init(): Promise<void> {
   settings = await requestSettings();
   setDebugLogging(settings.debugLogging);
   log.debug('initialized');
+  startListScreening(() => settings);
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === 'local' && changes.settings?.newValue) {
       const previous = settings;
       settings = changes.settings.newValue as Settings;
       setDebugLogging(settings.debugLogging);
+      scanListsNow();
       if (!previous?.enabled && settings.enabled) {
         currentVideoId = null;
         void onNavigation();
@@ -63,6 +66,7 @@ async function init(): Promise<void> {
 
 async function onNavigation(): Promise<void> {
   const videoId = getCurrentVideoId();
+  scanListsNow();
   if (!videoId) {
     navigationToken += 1;
     currentVideoId = null;
@@ -238,7 +242,7 @@ function applyVerdictActions(verdict: Verdict | null): void {
 }
 
 function beginPlaybackGate(activeSettings: Settings | null): void {
-  if (!activeSettings?.enabled) return;
+  if (!activeSettings?.enabled || !activeSettings.gatePlayback) return;
   if (!activeSettings.autoMuteAi && !activeSettings.autoSkipAi) return;
 
   gateActive = true;

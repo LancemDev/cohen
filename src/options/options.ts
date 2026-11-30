@@ -3,7 +3,8 @@ import { getChannelTrust, setChannelTrust } from '../storage/store';
 import { clearLogs, getLogs, type LogEntry } from '../utils/core';
 
 const ids = [
-  'enabled', 'showBadge', 'autoMuteAi', 'autoSkipAi', 'cloudEscalation', 'debugLogging',
+  'enabled', 'showBadge', 'autoMuteAi', 'autoSkipAi', 'gatePlayback', 'screenLists',
+  'cloudEscalation', 'debugLogging',
 ] as const;
 const numIds = ['aiThreshold', 'uncertainThreshold', 'minAiConfidence', 'cacheTtlHours'] as const;
 

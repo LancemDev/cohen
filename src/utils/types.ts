@@ -86,6 +86,10 @@ export interface Settings {
   minAiConfidence: number; // minimum confidence before labeling a verdict AI
   cacheTtlHours: number;
   showBadge: boolean;
+  /** Silence playback until the track has been checked, then release or skip. */
+  gatePlayback: boolean;
+  /** Hide explicit AI-music cards in search results, playlists, and queues. */
+  screenLists: boolean;
   debugLogging: boolean;
 }
 
@@ -99,6 +103,8 @@ export const DEFAULT_SETTINGS: Settings = {
   minAiConfidence: 0.65,
   cacheTtlHours: 24 * 7,
   showBadge: true,
+  gatePlayback: true,
+  screenLists: true,
   debugLogging: false,
 };
 
