@@ -13,6 +13,7 @@ export function buildHeuristicVerdict(
   settings: Settings,
   audioFeatures?: AudioFeatures,
   channelTrust?: 'trusted' | 'blocked' | null,
+  channelReputation?: { ai: number; human: number; lastAt: number } | null,
 ): Verdict {
   if (channelTrust === 'trusted') {
     return trustedVerdict(metadata, 'Channel is on your trusted list.');
@@ -23,6 +24,28 @@ export function buildHeuristicVerdict(
 
   const evidence = collectMetadataEvidence(metadata);
   if (audioFeatures) evidence.push(...audioEvidence(audioFeatures));
+  if (channelReputation) {
+    const { ai, human } = channelReputation;
+    if (ai >= 2 && ai >= human * 2 + 1) {
+      const strong = ai >= 3;
+      evidence.push({
+        id: 'channel-history-ai',
+        label: 'Channel history',
+        detail: `You have flagged ${ai} previous track${ai === 1 ? '' : 's'} from this channel as AI.`,
+        weight: strong ? 0.55 : 0.35,
+        source: 'metadata',
+        strong,
+      });
+    } else if (human >= 3 && human >= ai * 2 + 1) {
+      evidence.push({
+        id: 'channel-history-human',
+        label: 'Channel history',
+        detail: `You have marked ${human} previous tracks from this channel as human-made.`,
+        weight: -0.35,
+        source: 'metadata',
+      });
+    }
+  }
 
   const strongAiDisclosure = hasStrongAiDisclosure(evidence);
   let score = scoreFromEvidence(evidence, audioFeatures);

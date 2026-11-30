@@ -4,11 +4,13 @@ import { log, setDebugLogging, sleep } from '../utils/core';
 import { onBackgroundMessage } from '../utils/messaging';
 import {
   clearVerdictCache,
+  getChannelReputationFor,
   getChannelTrustFor,
   getSettings,
   getVerdict,
   overrideVerdict,
   putVerdict,
+  recordChannelVerdict,
   setChannelTrust,
   setSettings,
 } from '../storage/store';
@@ -102,7 +104,8 @@ async function classifyTrack(
 ): Promise<{ ok: boolean; verdict?: Verdict; error?: string }> {
   try {
     const channelTrust = await getChannelTrustFor(metadata.channelId);
-    const heuristic = buildHeuristicVerdict(metadata, settings, audioFeatures, channelTrust);
+    const channelReputation = await getChannelReputationFor(metadata.channelId);
+    const heuristic = buildHeuristicVerdict(metadata, settings, audioFeatures, channelTrust, channelReputation);
     heuristic.stage = audioFeatures ? 'audio' : 'metadata';
 
     // Hard trust/block decisions short-circuit.
@@ -185,6 +188,7 @@ async function classifyTrack(
     }
 
     log.info('classify complete', metadata.videoId, verdict.label, verdict.source);
+    await recordChannelVerdict(metadata.channelId, verdict);
     await putVerdict(verdict, settings.cacheTtlHours);
     return { ok: true, verdict };
   } catch (err) {
@@ -254,7 +258,8 @@ async function deepScan(
     }
 
     const channelTrust = await getChannelTrustFor(metadata.channelId);
-    const heuristic = buildHeuristicVerdict(metadata, settings, capture.features, channelTrust);
+    const channelReputation = await getChannelReputationFor(metadata.channelId);
+    const heuristic = buildHeuristicVerdict(metadata, settings, capture.features, channelTrust, channelReputation);
     heuristic.stage = 'deep';
     if (channelTrust) {
       await putVerdict(heuristic, settings.cacheTtlHours);
@@ -303,6 +308,7 @@ async function deepScan(
     }
 
     log.info('deep scan complete', metadata.videoId, verdict.label, verdict.source);
+    await recordChannelVerdict(metadata.channelId, verdict);
     await putVerdict(verdict, settings.cacheTtlHours);
     return { ok: true, verdict };
   } catch (err) {

@@ -26,6 +26,7 @@ Cohen is a personal filter, not a judge. It shows its evidence, exposes its conf
 - Can mute or skip tracks classified as AI.
 - Deep-scans a track's audio on demand, with a short local clip and an optional cloud escalation.
 - Remembers verdicts and lets you mark a channel as trusted or blocked, with channel rules managed in settings.
+- Learns a local channel reputation: channels that repeatedly produce confident AI verdicts make their next undisclosed uploads easier to flag.
 - Works offline for the on-device path once the model is available.
 
 Direct provenance disclosures such as “made with Suno” or “AI-generated” are authoritative: they cannot be averaged away by an uncertain model.

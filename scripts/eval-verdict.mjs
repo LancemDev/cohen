@@ -72,8 +72,7 @@ try {
     );
   }
 
-  const model = (label, aiScore, confidence) => ({
-    ...base,
+  const model = (label, aiScore, confidence) => ({    ...base,
     label,
     aiScore,
     confidence,
@@ -84,6 +83,29 @@ try {
     analyzedAt: Date.now(),
     audioAnalyzed: false,
   });
+
+  const reputationCases = [
+    { name: 'channel: 3 prior AI', rep: { ai: 3, human: 0, lastAt: Date.now() }, expect: 'ai' },
+    { name: 'channel: 2 prior AI', rep: { ai: 2, human: 0, lastAt: Date.now() }, expect: 'uncertain' },
+    { name: 'channel: 4 prior human', rep: { ai: 0, human: 4, lastAt: Date.now() }, expect: 'human' },
+  ];
+
+  console.log('\nChannel reputation cases');
+  for (const testCase of reputationCases) {
+    const verdict = buildHeuristicVerdict(
+      { ...base, title: 'Some Song' },
+      settings,
+      undefined,
+      null,
+      testCase.rep,
+    );
+    const ok = verdict.label === testCase.expect;
+    if (!ok) failures += 1;
+    console.log(
+      `${ok ? 'PASS' : 'FAIL'}  ${testCase.name.padEnd(30)} ${verdict.label.padEnd(10)} ` +
+        `${String(verdict.aiScore).padStart(3)}  ${(verdict.confidence * 100).toFixed(0)}%`,
+    );
+  }
 
   const mergeCases = [
     {

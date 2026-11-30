@@ -9,10 +9,17 @@ const KEYS = {
   settings: 'settings',
   verdicts: 'verdicts',
   channelTrust: 'channelTrust',
+  channelReputation: 'channelReputation',
 } as const;
 
 type VerdictCache = Record<string, Verdict>;
 type ChannelTrust = Record<string, 'trusted' | 'blocked'>;
+export interface ChannelReputationEntry {
+  ai: number;
+  human: number;
+  lastAt: number;
+}
+type ChannelReputation = Record<string, ChannelReputationEntry>;
 
 export async function getSettings(): Promise<Settings> {
   const data = await chrome.storage.local.get(KEYS.settings);
@@ -135,4 +142,42 @@ export async function getChannelTrustFor(channelId: string): Promise<'trusted' |
   if (!channelId) return null;
   const trust = await getChannelTrust();
   return trust[channelId] ?? null;
+}
+
+export async function getChannelReputationFor(channelId: string): Promise<ChannelReputationEntry | null> {
+  if (!channelId) return null;
+  const data = await chrome.storage.local.get(KEYS.channelReputation);
+  const rep = (data[KEYS.channelReputation] as ChannelReputation | undefined) ?? {};
+  return rep[channelId] ?? null;
+}
+
+/**
+ * Accumulate a small local channel profile. This is the on-device seed of the
+ * shared Firebase reputation later: a channel that repeatedly produces
+ * confident AI verdicts should make its next undisclosed upload easier to flag.
+ */
+export async function recordChannelVerdict(channelId: string, verdict: Verdict): Promise<void> {
+  if (!channelId) return;
+  if (verdict.label !== 'ai' && verdict.label !== 'human') return;
+  if (verdict.confidence < 0.65) return;
+  if (verdict.source === 'user') return;
+
+  const data = await chrome.storage.local.get(KEYS.channelReputation);
+  const rep = (data[KEYS.channelReputation] as ChannelReputation | undefined) ?? {};
+  const entry = rep[channelId] ?? { ai: 0, human: 0, lastAt: 0 };
+  if (verdict.label === 'ai') entry.ai = Math.min(50, entry.ai + 1);
+  else entry.human = Math.min(50, entry.human + 1);
+  entry.lastAt = Date.now();
+  rep[channelId] = entry;
+
+  // Keep the profile bounded.
+  const entries = Object.entries(rep);
+  if (entries.length > 500) {
+    entries
+      .sort((a, b) => a[1].lastAt - b[1].lastAt)
+      .slice(0, entries.length - 500)
+      .forEach(([id]) => delete rep[id]);
+  }
+
+  await chrome.storage.local.set({ [KEYS.channelReputation]: rep });
 }
