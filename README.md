@@ -52,6 +52,19 @@ SEAM is supported as an **additional third-party audio-only AI music detector**;
 
 **Firebase Spark note:** the scaffolded `functions/seamScan` Cloud Function needs a Firebase backend; Cloud Functions for Firebase deployment requires the **Blaze** plan. Without a Firebase-hosted (or other secure server-side) proxy, a Chrome extension cannot safely hold a SEAM API key. Firebase Spark Firestore/AI Logic usage can remain otherwise unchanged.
 
+### No Firebase upgrade / no payment
+
+Use **Cloudflare Workers free** instead of `functions/seamScan`, and keep Firebase on Spark. Firebase is still in the loop for `firebaseConfig`, anonymous auth, Firestore shared lists/reports, cache, and AI Logic fallback; only the secure SEAM proxy moves off Firebase.
+
+1. `cd proxy`
+2. `npx wrangler@latest login` (free Cloudflare account; no Firebase upgrade)
+3. `npx wrangler@latest secret put SEAM_API_KEY` → paste `seam_sk_...`. Do not write it in `wrangler.toml`.
+4. `npx wrangler@latest deploy`
+5. Set `SEAM_PROXY_URL` in `src/config/firebase.local.ts` to the printed Worker URL (not secret).
+6. Rebuild/reload `dist/`.
+
+Free tiers are not a guarantee of never paying; usage beyond provider limits can cost money. Cloudflare Workers free does not require Firebase Blaze.
+
 ## How it works
 
 ```

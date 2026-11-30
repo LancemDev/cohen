@@ -1,0 +1,6 @@
+name = "cohen-seam"
+main = "cloudflare-seam-worker.js"
+compatibility_date = "2026-11-30"
+
+# SEAM_API_KEY is a secret, not a var:
+# npx wrangler@latest secret put SEAM_API_KEY

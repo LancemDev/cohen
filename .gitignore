@@ -9,6 +9,7 @@ coverage/
 .DS_Store
 .vscode/
 .idea/
+.wrangler/
 
 # Local Firebase config (contains project credentials)
 src/config/firebase.local.ts
