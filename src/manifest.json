@@ -45,6 +45,17 @@
         "https://music.youtube.com/*"
       ],
       "js": [
+        "content/bridge.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://www.youtube.com/*",
+        "https://music.youtube.com/*"
+      ],
+      "js": [
         "content/youtube.js"
       ],
       "css": [

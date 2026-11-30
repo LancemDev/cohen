@@ -53,6 +53,12 @@ async function main() {
     },
     {
       ...shared,
+      format: 'iife',
+      entryPoints: ['src/content/bridge.ts'],
+      outfile: path.join(outdir, 'content/bridge.js'),
+    },
+    {
+      ...shared,
       entryPoints: ['src/offscreen/offscreen.ts'],
       outfile: path.join(outdir, 'offscreen/offscreen.js'),
     },
