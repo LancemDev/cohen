@@ -45,6 +45,17 @@ async function init(): Promise<void> {
   document.addEventListener('yt-navigate-finish', () => void onNavigation());
   document.addEventListener('yt-page-data-updated', () => void onNavigation());
   window.addEventListener('popstate', () => void onNavigation());
+  // YouTube Music advances songs (autoplay/queue) inside the SPA player without
+  // always firing a full navigation event. The media element and the player bar
+  // are the source of truth; react to those too.
+  document.addEventListener('loadedmetadata', () => void onNavigation(), true);
+  document.addEventListener('playing', () => void onNavigation(), true);
+  // Safety net for YouTube Music's player-bar updates. `onNavigation` no-ops
+  // when the current video ID has not changed, so polling is cheap.
+  setInterval(() => {
+    const videoId = getCurrentVideoId();
+    if (videoId && videoId !== currentVideoId) void onNavigation();
+  }, 1500);
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (message?.type === 'COHEN_DEEP_SCAN') {
       if (!currentMetadata || !currentVideoId) {
@@ -295,8 +306,12 @@ function applyVerdictActions(verdict: Verdict | null): void {
   }
 
   if (shouldAct && settings.autoSkipAi) {
-    const next = document.querySelector<HTMLButtonElement>('.ytp-next-button');
-    if (next) next.click();
+    // YouTube uses `.ytp-next-button`; YouTube Music uses `next-button` in the
+    // player bar. Click whichever is present.
+    const next = document.querySelector<HTMLElement>(
+      '.ytp-next-button, ytmusic-player-bar .next-button, ytmusic-player-bar tp-yt-paper-icon-button.next-button',
+    );
+    next?.click();
   }
 }
 

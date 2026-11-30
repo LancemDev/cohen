@@ -30,7 +30,7 @@ async function init(): Promise<void> {
     try {
       const current = await getSettings();
       const tab = await getActiveYouTubeTab();
-      if (!tab?.id) throw new Error('Open a YouTube video tab first.');
+      if (!tab?.id) throw new Error('Open a YouTube Music track first.');
       const res = (await chrome.tabs.sendMessage(tab.id, { type: 'COHEN_DEEP_SCAN' })) as
         | { ok?: boolean; error?: string }
         | undefined;
@@ -88,13 +88,13 @@ function renderVerdict(verdict: Verdict | null, tabTitle?: string): void {
   if (!verdict) {
     els.trackLabel.textContent = 'Unverified';
     els.trackLabel.className = 'pill';
-    els.trackTitle.textContent = tabTitle?.replace(/ - YouTube$/, '') || 'Open a YouTube video to classify it.';
+    els.trackTitle.textContent = cleanTabTitle(tabTitle) || 'Open a YouTube Music track to classify it.';
     els.trackSummary.textContent = 'No verdict cached yet. Play the track or run a deep scan.';
     return;
   }
   els.trackLabel.textContent = verdict.label.toUpperCase();
   els.trackLabel.className = `pill ${verdict.label}`;
-  els.trackTitle.textContent = tabTitle?.replace(/ - YouTube$/, '') || verdict.videoId;
+  els.trackTitle.textContent = cleanTabTitle(tabTitle) || verdict.videoId;
   const score = verdict.label === 'unverified'
     ? 'Neutral 50/100 baseline (no evidence)'
     : `Score ${verdict.aiScore}/100`;
@@ -136,4 +136,8 @@ function extractVideoId(url: string): string | null {
 
 function setStatus(message: string): void {
   els.status.textContent = message;
+}
+
+function cleanTabTitle(title?: string): string {
+  return (title ?? '').replace(/\s*-\s*YouTube(?:\s+Music)?$/, '').trim();
 }

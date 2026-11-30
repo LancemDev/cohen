@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Cohen",
   "version": "0.1.0",
-  "description": "Human music, verified. Filter AI-generated music on YouTube with on-device and cloud Gemini.",
+  "description": "Human music, verified. Filter AI-generated music on YouTube Music with on-device and cloud Gemini.",
   "minimum_chrome_version": "139",
   "icons": {
     "16": "icons/icon-16.png",

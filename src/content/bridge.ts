@@ -59,14 +59,24 @@ function readPlayerInfo(): PlayerInfo | null {
 }
 
 function readPlayerResponse(): Record<string, any> | null {
-  const player = document.getElementById('movie_player') as
-    | (HTMLElement & { getPlayerResponse?: () => Record<string, any> })
-    | null;
-  try {
-    const current = player?.getPlayerResponse?.();
-    if (current?.videoDetails) return current;
-  } catch {
-    // The player is not ready; fall back to initial data below.
+  type PlayerElement = HTMLElement & {
+    getPlayerResponse?: () => Record<string, any>;
+    playerApi?: { getPlayerResponse?: () => Record<string, any> };
+  };
+  const players = [
+    document.getElementById('movie_player'),
+    document.querySelector('ytmusic-player'),
+    document.getElementById('player'),
+  ] as Array<PlayerElement | null>;
+  for (const player of players) {
+    try {
+      // YouTube uses `getPlayerResponse` on #movie_player; YouTube Music
+      // exposes it on `ytmusic-player`, sometimes via `playerApi`.
+      const current = player?.getPlayerResponse?.() ?? player?.playerApi?.getPlayerResponse?.();
+      if (current?.videoDetails) return current;
+    } catch {
+      // The player is not ready; try the next candidate.
+    }
   }
 
   const globals = window as unknown as {

@@ -12,12 +12,20 @@ let currentCallbacks: BadgeCallbacks | null = null;
 
 export function ensureBadge(callbacks: BadgeCallbacks): HTMLDivElement | null {
   currentCallbacks = callbacks;
-  const player = document.querySelector('#movie_player, .html5-video-player');
-  if (!player) return null;
-  if (badge && badge.isConnected) return badge;
+  // YouTube uses `#movie_player`; YouTube Music uses `ytmusic-player`, with
+  // `#movie_player` inside it. Fall back to `#player`, then to a fixed overlay
+  // on `<body>` so the badge still appears while the SPA player is loading.
+  const player = document.querySelector('#movie_player, .html5-video-player, ytmusic-player, #player');
+
+  if (badge && badge.isConnected) {
+    const host = (player as HTMLElement | null) ?? document.body;
+    if (host && badge.parentElement !== host) host.appendChild(badge);
+    badge.classList.toggle('cohen-badge--floating', !player);
+    return badge;
+  }
 
   badge = document.createElement('div');
-  badge.className = 'cohen-badge';
+  badge.className = `cohen-badge${player ? '' : ' cohen-badge--floating'}`;
   badge.dataset.label = 'unverified';
   badge.dataset.open = 'false';
   badge.innerHTML = `
@@ -62,8 +70,8 @@ export function ensureBadge(callbacks: BadgeCallbacks): HTMLDivElement | null {
     });
   });
 
-  const host = player as HTMLElement;
-  if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
+  const host = (player as HTMLElement | null) ?? document.body;
+  if (host && getComputedStyle(host).position === 'static') host.style.position = 'relative';
   host.appendChild(badge);
   return badge;
 }

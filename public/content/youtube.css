@@ -20,6 +20,9 @@
 .cohen-badge[data-label="uncertain"] { border-color: rgba(251, 191, 36, 0.55); box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 0 0 1px rgba(251, 191, 36, 0.12); }
 .cohen-badge[data-label="unverified"] { border-color: rgba(148, 163, 184, 0.4); }
 
+/* Fallback when the SPA player host is not ready (notably YouTube Music). */
+.cohen-badge--floating { position: fixed; top: 80px; right: 16px; left: auto; z-index: 2147483647; }
+
 .cohen-header {
   display: flex;
   align-items: center;

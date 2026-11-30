@@ -11,13 +11,51 @@ import type { Settings, TrackMetadata } from '../utils/types';
  */
 
 const CARD_SELECTOR = [
+  // YouTube
   'ytd-video-renderer',
   'ytd-compact-video-renderer',
   'ytd-grid-video-renderer',
   'ytd-rich-item-renderer',
   'ytd-playlist-panel-video-renderer',
   'ytd-reel-item-renderer',
+  // YouTube Music: search results, home shelves, grids, playlists, queue
+  'ytmusic-responsive-list-item-renderer',
+  'ytmusic-two-row-item-renderer',
+  'ytmusic-player-queue-item',
+  'ytmusic-playlist-panel-video-renderer',
 ].join(',');
+
+const TITLE_SELECTOR = [
+  '#video-title',
+  'a#video-title',
+  '#video-title-link',
+  'h3 a',
+  '.yt-lockup-metadata-view-model__title',
+  // YouTube Music
+  'yt-formatted-string.title',
+  '.title',
+  '.song-title',
+].join(', ');
+
+const CHANNEL_SELECTOR = [
+  'ytd-channel-name #text',
+  '#channel-name #text',
+  '.yt-content-metadata-view-model__metadata-row',
+  '.ytd-channel-name',
+  // YouTube Music
+  '.subtitle',
+  '.byline',
+  'yt-formatted-string.byline',
+  '.secondary-flex-columns yt-formatted-string',
+].join(', ');
+
+const HREF_SELECTOR = [
+  'a#video-title',
+  'a#video-title-link',
+  'a[href*="/watch"]',
+  'a[href*="watch?v="]',
+  'a[href*="/shorts/"]',
+].join(', ');
 
 const MUSIC_CONTEXT =
   /\b(music|song|songs|track|tracks|audio|cover|covers|remix|lyrics|album|single|beat|instrumental|singer|vocals?)\b/i;
@@ -74,18 +112,19 @@ function scan(): void {
 }
 
 function screenCard(card: HTMLElement): void {
-  const title = cardText(card, '#video-title, a#video-title, #video-title-link, h3 a, .yt-lockup-metadata-view-model__title');
+  const title = cardText(card, TITLE_SELECTOR);
   if (!title) return;
 
-  const channel = cardText(
-    card,
-    'ytd-channel-name #text, #channel-name #text, .yt-content-metadata-view-model__metadata-row, .ytd-channel-name',
-  );
-  const description = cardText(card, '#description-text, .metadata-snippet-text, #description');
-  const href =
-    card.querySelector<HTMLAnchorElement>('a#video-title, a#video-title-link, a[href*="/watch"], a[href*="/shorts/"]')
-      ?.href ?? '';
-  const videoId = parseVideoId(href);
+  const channel = cardText(card, CHANNEL_SELECTOR);
+  const description = cardText(card, '#description-text, .metadata-snippet-text, #description, .description');
+  const href = card.querySelector<HTMLAnchorElement>(HREF_SELECTOR)?.href ?? '';
+  // YouTube Music cards may expose the id as an attribute rather than a link.
+  const attrVideoId =
+    card.getAttribute('video-id') ||
+    card.querySelector<HTMLElement>('[video-id]')?.getAttribute('video-id') ||
+    card.dataset.videoId ||
+    '';
+  const videoId = parseVideoId(href) ?? (attrVideoId || null);
   if (!videoId) return;
 
   const signature = `${videoId}|${title}|${channel}`;
@@ -100,7 +139,7 @@ function screenCard(card: HTMLElement): void {
     channelUrl: '',
     description,
     durationSeconds: null,
-    watchUrl: `https://www.youtube.com/watch?v=${videoId}`,
+    watchUrl: `${location.hostname === 'music.youtube.com' ? 'https://music.youtube.com' : 'https://www.youtube.com'}/watch?v=${videoId}`,
     keywords: [],
     isMusicCategory: null,
     capturedAt: Date.now(),

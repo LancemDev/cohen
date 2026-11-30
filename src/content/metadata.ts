@@ -15,6 +15,18 @@ interface PlayerInfo {
 
 const RESPONSE_EVENT = 'cohen:player-info-response';
 const REQUEST_EVENT = 'cohen:player-info-request';
+const IS_MUSIC_SITE = location.hostname === 'music.youtube.com';
+
+const MUSIC_BAR_LINK_SELECTOR = [
+  'ytmusic-player-bar .title a[href*="watch"]',
+  'ytmusic-player-bar .song-info a[href*="watch"]',
+  'ytmusic-player-bar a[href*="watch?v="]',
+].join(', ');
+
+const MUSIC_BAR_CHANNEL_SELECTOR = [
+  'ytmusic-player-bar .byline a',
+  'ytmusic-player-bar .subtitle a',
+].join(', ');
 
 let playerInfo: PlayerInfo | null = null;
 let requestSequence = 0;
@@ -56,7 +68,23 @@ function currentPlayerInfo(videoId: string): PlayerInfo | null {
 }
 
 export function getCurrentVideoId(): string | null {
+  if (IS_MUSIC_SITE) {
+    // On YouTube Music the URL can lag the player bar (home/search keep
+    // playing, and autoplay advances songs without a full page navigation).
+    // Prefer the currently playing track's own link.
+    const barId = musicBarVideoId();
+    if (barId) return barId;
+  }
   return parseVideoId(location.href);
+}
+
+function musicBarVideoId(): string | null {
+  const link = document.querySelector<HTMLAnchorElement>(MUSIC_BAR_LINK_SELECTOR);
+  return link?.href ? parseVideoId(link.href) : null;
+}
+
+function musicBarText(selector: string): string {
+  return document.querySelector(`ytmusic-player-bar ${selector}`)?.textContent?.trim() ?? '';
 }
 
 function parseVideoId(value: string): string | null {
@@ -86,6 +114,12 @@ function metadataMatchesCurrentPage(metadata: TrackMetadata): boolean {
   const urlVideoId = getCurrentVideoId();
   if (!urlVideoId || metadata.videoId !== urlVideoId) return false;
 
+  if (IS_MUSIC_SITE) {
+    // YouTube Music's canonical link is frequently absent or a frame behind
+    // during SPA navigation; the player bar already tells us the current ID.
+    return true;
+  }
+
   const canonicalVideoId = getCanonicalVideoId();
   return !canonicalVideoId || canonicalVideoId === urlVideoId;
 }
@@ -96,16 +130,28 @@ export function extractTrackMetadata(): TrackMetadata | null {
 
   const player = currentPlayerInfo(videoId);
 
+  // YouTube Music keeps the currently playing track in the player bar, which
+  // updates during SPA navigation and autoplay. Read it before any stale
+  // initial player response or generic meta tags.
+  const musicTitle = musicBarText('.title') || musicBarText('yt-formatted-string.title');
   const title =
     player?.title ||
+    musicTitle ||
     document.querySelector('h1.ytd-watch-metadata yt-formatted-string')?.textContent?.trim() ||
     document.querySelector('meta[name="title"]')?.getAttribute('content')?.trim() ||
-    document.title.replace(/ - YouTube$/, '').trim();
+    document.title.replace(/\s*-\s*YouTube(?:\s+Music)?$/, '').trim();
 
+  const musicChannelLink = document.querySelector<HTMLAnchorElement>(MUSIC_BAR_CHANNEL_SELECTOR);
   const channelLink =
+    musicChannelLink ||
     document.querySelector<HTMLAnchorElement>('ytd-channel-name a') ||
     document.querySelector<HTMLAnchorElement>('ytd-video-owner-renderer a.yt-simple-endpoint');
-  const channelName = player?.channelName || channelLink?.textContent?.trim() || 'Unknown channel';
+  const channelName =
+    player?.channelName ||
+    channelLink?.textContent?.trim() ||
+    musicBarText('.byline') ||
+    musicBarText('.subtitle') ||
+    'Unknown channel';
   const channelUrl = channelLink?.href || '';
   const channelId = player?.channelId || extractChannelId(channelUrl);
 
@@ -126,9 +172,10 @@ export function extractTrackMetadata(): TrackMetadata | null {
 
   const durationSeconds =
     player?.lengthSeconds ??
-    parseDuration(document.querySelector('.ytp-time-duration')?.textContent?.trim() || '');
+    parseDuration(document.querySelector('.ytp-time-duration')?.textContent?.trim() || '') ??
+    parseMusicBarTime();
 
-  const isMusicCategory = player?.category ? /music/i.test(player.category) : detectMusicCategory();
+  const isMusicCategory = IS_MUSIC_SITE ? true : player?.category ? /music/i.test(player.category) : detectMusicCategory();
 
   return {
     videoId,
@@ -138,7 +185,7 @@ export function extractTrackMetadata(): TrackMetadata | null {
     channelUrl,
     description,
     durationSeconds,
-    watchUrl: `https://www.youtube.com/watch?v=${videoId}`,
+    watchUrl: `${IS_MUSIC_SITE ? 'https://music.youtube.com' : 'https://www.youtube.com'}/watch?v=${videoId}`,
     keywords,
     isMusicCategory,
     capturedAt: Date.now(),
@@ -157,6 +204,13 @@ function extractChannelId(url: string): string {
   }
 }
 
+function parseMusicBarTime(): number | null {
+  // YT Music shows "current / total" in the player bar; take the total.
+  const time = musicBarText('.time-info') || musicBarText('.duration');
+  const total = time.includes('/') ? time.split('/').pop()?.trim() : time;
+  return total ? parseDuration(total) : null;
+}
+
 function parseDuration(text: string): number | null {
   if (!text) return null;
   const parts = text.split(':').map((p) => Number(p));
@@ -167,6 +221,7 @@ function parseDuration(text: string): number | null {
 }
 
 function detectMusicCategory(): boolean | null {
+  if (IS_MUSIC_SITE) return true;
   const category = document.querySelector('meta[itemprop="genre"]')?.getAttribute('content');
   if (category) return /music/i.test(category);
   const microformat = document.querySelector('script[type="application/ld+json"]')?.textContent;
@@ -229,5 +284,6 @@ export function waitForMetadata(timeoutMs = 12000): Promise<TrackMetadata | null
 }
 
 function isUsableMetadata(metadata: TrackMetadata | null): metadata is TrackMetadata {
-  return Boolean(metadata?.title && metadata.title !== 'YouTube');
+  if (!metadata?.title) return false;
+  return !['YouTube', 'YouTube Music'].includes(metadata.title.trim());
 }
