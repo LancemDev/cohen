@@ -83,17 +83,9 @@ export function collectMetadataEvidence(metadata: TrackMetadata): SignalEvidence
     );
   }
 
-  if (metadata.isMusicCategory === false) {
-    evidence.push(
-      makeEvidence(
-        'category-non-music',
-        'Metadata category',
-        'Video is not categorized as music, so AI-music filtering is less relevant.',
-        -0.15,
-      ),
-    );
-  }
-
+  // YouTube's category is unreliable for music videos: labels, lyric videos,
+  // and official uploads are routinely filed under Entertainment or People &
+  // Blogs. Never treat "not music" as evidence that a track is human-made.
   return dedupeEvidence(evidence);
 }
 

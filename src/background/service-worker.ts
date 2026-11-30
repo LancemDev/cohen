@@ -118,10 +118,9 @@ async function classifyTrack(
   try {
     const channelTrust = await getChannelTrustFor(metadata.channelId);
     const channelReputation = await getChannelReputationFor(metadata.channelId);
-    const known =
-      isFirebaseConfigured() && metadata.isMusicCategory !== false
-        ? await lookupKnownEntity(metadata)
-        : null;
+    // Curated shared-list entries are authoritative regardless of YouTube's
+    // category. Music videos are often filed as Entertainment or People & Blogs.
+    const known = isFirebaseConfigured() ? await lookupKnownEntity(metadata) : null;
     if (known?.error) log.warn(known.error);
     const heuristic = buildHeuristicVerdict(
       metadata,
@@ -284,10 +283,7 @@ async function deepScan(
 
     const channelTrust = await getChannelTrustFor(metadata.channelId);
     const channelReputation = await getChannelReputationFor(metadata.channelId);
-    const known =
-      isFirebaseConfigured() && metadata.isMusicCategory !== false
-        ? await lookupKnownEntity(metadata)
-        : null;
+    const known = isFirebaseConfigured() ? await lookupKnownEntity(metadata) : null;
     if (known?.error) log.warn(known.error);
     const heuristic = buildHeuristicVerdict(
       metadata,

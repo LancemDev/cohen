@@ -353,8 +353,9 @@ function restoreMute(video?: HTMLVideoElement | null): void {
 }
 
 function isMusicLikely(metadata: TrackMetadata): boolean {
+  // A positive category is useful, but a negative one is not: plenty of music
+  // videos are filed under Entertainment, People & Blogs, or Film.
   if (metadata.isMusicCategory === true) return true;
-  if (metadata.isMusicCategory === false) return false;
   const blob = `${metadata.title} ${metadata.channelName} ${metadata.description} ${metadata.keywords.join(' ')}`;
   return /\b(music|song|songs|track|tracks|audio|cover|covers|remix|lyrics|album|single|beat|instrumental|vocals?)\b/i.test(
     blob,

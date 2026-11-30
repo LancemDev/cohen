@@ -57,6 +57,7 @@ try {
     { name: 'title: Suno song', patch: { title: 'Midnight Drive (Suno)' }, expect: 'ai' },
     { name: 'title: made with Udio', patch: { title: 'Made with Udio' }, expect: 'ai' },
     { name: 'neutral title', patch: { title: 'Some Song' }, expect: 'unverified' },
+    { name: 'non-music category only', patch: { title: 'Some Song', isMusicCategory: false }, expect: 'unverified' },
     { name: 'human credits', patch: { title: 'Live Session', description: 'Written by A. Artist. Mixed by B. Engineer.' }, expect: 'human' },
   ];
 
@@ -109,6 +110,12 @@ try {
 
   const knownCases = [
     { name: 'known video: AI', known: { video: { label: 'ai' }, channel: null }, expect: 'ai' },
+    {
+      name: 'known video: AI, non-music',
+      patch: { isMusicCategory: false },
+      known: { video: { label: 'ai' }, channel: null },
+      expect: 'ai',
+    },
     { name: 'known channel: AI', known: { video: null, channel: { label: 'ai' } }, expect: 'ai' },
     { name: 'known video: human', known: { video: { label: 'human' }, channel: null }, expect: 'human' },
     { name: 'known channel: human', known: { video: null, channel: { label: 'human' } }, expect: 'human' },
@@ -117,7 +124,7 @@ try {
   console.log('\nShared-list cases');
   for (const testCase of knownCases) {
     const verdict = buildHeuristicVerdict(
-      { ...base, title: 'Some Song' },
+      { ...base, title: 'Some Song', ...testCase.patch },
       settings,
       undefined,
       null,
