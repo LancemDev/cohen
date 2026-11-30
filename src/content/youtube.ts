@@ -142,11 +142,13 @@ async function onNavigation(): Promise<void> {
   let audioBase64: string | undefined;
   let audioMimeType: string | undefined;
 
-  // A short silent sample runs while the gate holds playback. It is skipped for
-  // clearly non-music videos so normal browsing is not slowed down.
+  // A silent sample runs while the gate holds playback. Ten seconds is the
+  // minimum that reliably exposes synthetic vocals and timing; shorter clips
+  // produce confident false "human" verdicts. The clip goes to Gemini for
+  // audio classification, not just acoustic feature extraction.
   if (settings.probeAudio && isMusicLikely(metadata)) {
-    setBadgeLoading('Sampling audio silently…');
-    const probe = await probeAudio(3500, settings.cloudEscalation);
+    setBadgeLoading('Listening for AI artifacts…');
+    const probe = await probeAudio(10000, true);
     if (token !== navigationToken || metadata.videoId !== currentVideoId) return;
     if (probe) {
       audioFeatures = probe.features;

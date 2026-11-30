@@ -21,7 +21,7 @@
         <label class="row"><span>Auto-mute likely AI tracks</span><input id="autoMuteAi" type="checkbox" /></label>
         <label class="row"><span>Auto-skip likely AI tracks</span><input id="autoSkipAi" type="checkbox" /></label>
         <label class="row"><span>Silence playback until checked</span><input id="gatePlayback" type="checkbox" /></label>
-        <label class="row"><span>Capture a short silent audio sample</span><input id="probeAudio" type="checkbox" /></label>
+        <label class="row"><span>Capture and upload a 10s audio sample for AI analysis</span><input id="probeAudio" type="checkbox" /></label>
         <label class="row"><span>Hide explicit AI music in search and queues</span><input id="screenLists" type="checkbox" /></label>
       </section>
 
@@ -32,7 +32,7 @@
         <label class="row"><span>Upload audio for deep scan</span><input id="cloudEscalation" type="checkbox" /></label>
         <label class="row"><span>Minimum confidence for AI verdict</span><input id="minAiConfidence" type="number" min="0" max="1" step="0.05" /></label>
         <label class="row"><span>Cache TTL (hours)</span><input id="cacheTtlHours" type="number" min="1" max="8760" /></label>
-        <p class="muted small">Metadata classification uses Gemini Nano when available and falls back to Gemini cloud when it is not. This setting only controls whether deep scans may upload a short WAV clip for audio analysis. On-device inference cannot analyze audio.</p>
+        <p class="muted small">Metadata classification uses Gemini Nano when available and falls back to Gemini cloud when it is not. The 10s gate sample is uploaded for audio analysis when enabled above. This setting additionally lets manual deep scans upload a longer clip. On-device inference cannot analyze audio.</p>
       </section>
 
       <section class="card">

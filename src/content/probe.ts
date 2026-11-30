@@ -55,10 +55,10 @@ export async function probeAudio(
     });
 
     if (blob.size < 512) return null;
-    const buffer = await decodeAudioBlob(blob);
-    if (!buffer || buffer.duration < 0.4) return null;
+    const decoded = await decodeAudioBlob(blob);
+    if (!decoded || decoded.duration < 0.4) return null;
 
-    const features = extractAudioFeatures(buffer);
+    const features = extractAudioFeatures(decoded);
 
     // The element may have been muted for the gate, but captureStream should
     // still return decoded audio. If everything is silent, do not pretend the
@@ -67,7 +67,11 @@ export async function probeAudio(
 
     if (!includeClip) return { features };
 
-    const wav = encodeWav(buffer, { mono: true, maxSeconds: 6 });
+    // Downsample to 16 kHz mono before upload. Ten seconds at 48 kHz stereo is
+    // roughly 1.9 MB; at 16 kHz mono it is about 320 KB, and Gemini's audio
+    // classifier is just as accurate on the smaller clip.
+    const wavBuffer = await resampleTo16k(decoded).catch(() => decoded);
+    const wav = encodeWav(wavBuffer, { mono: true, maxSeconds: 10 });
     return {
       features,
       audioBase64: await blobToBase64(wav),
@@ -94,6 +98,17 @@ async function waitForPlayingVideo(timeoutMs: number): Promise<HTMLVideoElement 
 function pickMimeType(): string | undefined {
   const candidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus'];
   return candidates.find((candidate) => MediaRecorder.isTypeSupported(candidate));
+}
+
+async function resampleTo16k(buffer: AudioBuffer, sampleRate = 16000): Promise<AudioBuffer> {
+  if (buffer.sampleRate === sampleRate) return buffer;
+  const length = Math.max(1, Math.ceil(buffer.duration * sampleRate));
+  const context = new OfflineAudioContext(1, length, sampleRate);
+  const source = context.createBufferSource();
+  source.buffer = buffer;
+  source.connect(context.destination);
+  source.start();
+  return context.startRendering();
 }
 
 function blobToBase64(blob: Blob): Promise<string> {

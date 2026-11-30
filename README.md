@@ -81,7 +81,7 @@ Capture is speaker-silent: the gate mutes the element, and the probe stream is o
 - Cloud escalation is opt-in. When it is enabled, metadata can fall back to the cloud and the short WAV clip from a probe or deep scan can be uploaded.
 - Verdicts and settings are stored in `chrome.storage.local`; nothing is synced by default.
 - Shared-list reads use an anonymous Firebase uid. Manual overrides are written as anonymous reports (video ID, channel ID, label, score, reasons). No account or email is required.
-- Metadata classification prefers on-device Gemini Nano and falls back to Gemini cloud when Nano is unavailable. Audio clips are uploaded only when **Upload audio for deep scan** is enabled.
+- Metadata classification prefers on-device Gemini Nano and falls back to Gemini cloud when Nano is unavailable. When audio sampling is enabled, a 10-second clip is uploaded to Gemini for audio classification; disabling it keeps classification metadata-only.
 
 ## Status
 
