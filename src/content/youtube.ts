@@ -8,7 +8,12 @@ let currentMetadata: TrackMetadata | null = null;
 let currentVerdict: Verdict | null = null;
 let settings: Settings | null = null;
 let mutedByCohen = false;
+let gateTimer: ReturnType<typeof setTimeout> | null = null;
+let gateActive = false;
 let navigationToken = 0;
+
+/** How long we will hold the gate if classification never returns. */
+const GATE_TIMEOUT_MS = 10000;
 
 init().catch((err) => console.error('[cohen] init failed', err));
 
@@ -87,6 +92,12 @@ async function onNavigation(): Promise<void> {
     onBlockChannel: () => void trustChannel(false),
   });
   updateBadgeVisibility();
+
+  // Gate-first: silence playback before metadata/model work finishes, so the
+  // user never hears a track that later turns out to be AI. The gate is
+  // released by the verdict (or by the timeout as a safety valve).
+  beginPlaybackGate(settings);
+
   setBadgeLoading('Reading track metadata…');
 
   const metadata = await waitForMetadata(12000);
@@ -114,6 +125,7 @@ async function onNavigation(): Promise<void> {
     log.info('classification response', videoId, response?.ok, response?.verdict?.label, response?.error);
     if (!response?.ok || !response.verdict) {
       setBadgeError(response?.error || 'Classification failed');
+      releaseGate();
       return;
     }
 
@@ -125,6 +137,7 @@ async function onNavigation(): Promise<void> {
     const message = err instanceof Error ? err.message : String(err);
     log.error('classification failed', videoId, message);
     setBadgeError(message.includes('timed out') ? 'Classification timed out. Try again.' : message);
+    releaseGate();
   }
 }
 
@@ -199,6 +212,10 @@ function applyVerdictActions(verdict: Verdict | null): void {
     return;
   }
 
+  // The verdict is authoritative now; stop the pre-playback gate timer.
+  gateActive = false;
+  clearGateTimer();
+
   const video = document.querySelector<HTMLVideoElement>('video.html5-main-video, video');
   if (!video) return;
   // Do not mute or skip YouTube ads; only act on the requested track.
@@ -220,7 +237,53 @@ function applyVerdictActions(verdict: Verdict | null): void {
   }
 }
 
+function beginPlaybackGate(activeSettings: Settings | null): void {
+  if (!activeSettings?.enabled) return;
+  if (!activeSettings.autoMuteAi && !activeSettings.autoSkipAi) return;
+
+  gateActive = true;
+  clearGateTimer();
+  gateTimer = setTimeout(() => {
+    gateTimer = null;
+    if (gateActive) releaseGate();
+  }, GATE_TIMEOUT_MS);
+
+  // The video element may not exist yet on a fresh SPA navigation.
+  if (attemptGateMute()) return;
+  const poll = setInterval(() => {
+    if (!gateActive || attemptGateMute()) clearInterval(poll);
+  }, 150);
+  setTimeout(() => clearInterval(poll), 2500);
+}
+
+function attemptGateMute(): boolean {
+  if (!gateActive) return true;
+  if (document.querySelector('.ad-showing')) return false;
+  const video = document.querySelector<HTMLVideoElement>('video.html5-main-video, video');
+  if (!video) return false;
+  if (!video.muted) {
+    video.muted = true;
+    mutedByCohen = true;
+  }
+  return true;
+}
+
+function releaseGate(): void {
+  gateActive = false;
+  clearGateTimer();
+  restoreMute();
+}
+
+function clearGateTimer(): void {
+  if (gateTimer !== null) {
+    clearTimeout(gateTimer);
+    gateTimer = null;
+  }
+}
+
 function restoreMute(video?: HTMLVideoElement | null): void {
+  gateActive = false;
+  clearGateTimer();
   const el = video ?? document.querySelector<HTMLVideoElement>('video.html5-main-video, video');
   if (el && mutedByCohen) {
     el.muted = false;
