@@ -1,6 +1,7 @@
 import { buildHeuristicVerdict, fingerprintMetadata, mergeVerdicts } from '../signals/verdict';
 import { isFirebaseConfigured } from '../config/firebase';
 import { lookupKnownEntity, reportVerdict } from '../ai/known';
+import { classifyWithSeam, isSeamConfigured } from '../ai/seam';
 import { log, setDebugLogging, sleep } from '../utils/core';
 import { onBackgroundMessage } from '../utils/messaging';
 import {
@@ -153,21 +154,25 @@ async function classifyTrack(
     let verdict = heuristic;
 
     if (isFirebaseConfigured()) {
-      try {
-        await ensureOffscreen();
-        let modelResult = (await chrome.runtime.sendMessage({
-          type: 'OFFSCREEN_CLASSIFY',
-          metadata,
-          audioFeatures,
-          audioBase64: audio?.base64,
-          audioMimeType: audio?.mimeType,
-          settings,
-        })) as { ok: boolean; verdict?: Verdict; error?: string };
-        if (modelResult?.error?.includes('Unknown offscreen message')) {
-          log.warn('Stale offscreen document detected, recreating');
-          await resetOffscreen().catch(() => undefined);
+      // SEAM is a third-party audio-only detector. Keep Firebase in the loop:
+      // the key lives in a Firebase Cloud Function, Firestore still supplies
+      // shared lists, anonymous auth/reports still work, and Firebase AI Logic
+      // remains the fallback when SEAM is not configured or fails.
+      const seamVerdict =
+        isSeamConfigured() && audio
+          ? await classifyWithSeam(metadata, audio, settings.aiThreshold, settings.uncertainThreshold).catch((err) => {
+              log.warn('SEAM classification unavailable, falling back to Firebase AI Logic', err);
+              return null;
+            })
+          : null;
+
+      if (seamVerdict) {
+        verdict = mergeVerdicts(heuristic, seamVerdict, settings);
+        verdict.stage = heuristic.stage;
+      } else {
+        try {
           await ensureOffscreen();
-          modelResult = (await chrome.runtime.sendMessage({
+          let modelResult = (await chrome.runtime.sendMessage({
             type: 'OFFSCREEN_CLASSIFY',
             metadata,
             audioFeatures,
@@ -175,32 +180,45 @@ async function classifyTrack(
             audioMimeType: audio?.mimeType,
             settings,
           })) as { ok: boolean; verdict?: Verdict; error?: string };
-        }
-        if (modelResult?.ok && modelResult.verdict) {
-          verdict = mergeVerdicts(heuristic, modelResult.verdict, settings);
-          verdict.stage = heuristic.stage;
-        } else {
-          const error = modelResult?.error || 'Model unavailable; using heuristic signals only.';
-          log.warn('Model classification unavailable, using heuristics', modelResult?.error);
+          if (modelResult?.error?.includes('Unknown offscreen message')) {
+            log.warn('Stale offscreen document detected, recreating');
+            await resetOffscreen().catch(() => undefined);
+            await ensureOffscreen();
+            modelResult = (await chrome.runtime.sendMessage({
+              type: 'OFFSCREEN_CLASSIFY',
+              metadata,
+              audioFeatures,
+              audioBase64: audio?.base64,
+              audioMimeType: audio?.mimeType,
+              settings,
+            })) as { ok: boolean; verdict?: Verdict; error?: string };
+          }
+          if (modelResult?.ok && modelResult.verdict) {
+            verdict = mergeVerdicts(heuristic, modelResult.verdict, settings);
+            verdict.stage = heuristic.stage;
+          } else {
+            const error = modelResult?.error || 'Model unavailable; using heuristic signals only.';
+            log.warn('Model classification unavailable, using heuristics', modelResult?.error);
+            verdict = {
+              ...heuristic,
+              modelStatus: 'unavailable',
+              modelError: error,
+              reasons: [
+                ...heuristic.reasons,
+                modelUnavailableReason(settings, modelResult?.error),
+              ].slice(0, 6),
+            };
+          }
+        } catch (err) {
+          const error = err instanceof Error ? err.message : String(err);
+          log.warn('Classification fell back to heuristics', err);
           verdict = {
             ...heuristic,
             modelStatus: 'unavailable',
             modelError: error,
-            reasons: [
-              ...heuristic.reasons,
-              modelUnavailableReason(settings, modelResult?.error),
-            ].slice(0, 6),
+            reasons: [...heuristic.reasons, modelUnavailableReason(settings, error)].slice(0, 6),
           };
         }
-      } catch (err) {
-        const error = err instanceof Error ? err.message : String(err);
-        log.warn('Classification fell back to heuristics', err);
-        verdict = {
-          ...heuristic,
-          modelStatus: 'unavailable',
-          modelError: error,
-          reasons: [...heuristic.reasons, modelUnavailableReason(settings, error)].slice(0, 6),
-        };
       }
     } else {
       verdict = {

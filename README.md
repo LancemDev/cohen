@@ -34,6 +34,24 @@ On YouTube Music, Cohen reads the currently playing track from the player bar an
 
 Direct provenance disclosures such as “made with Suno” or “AI-generated” are authoritative: they cannot be averaged away by an uncertain model.
 
+## SEAM + Firebase
+
+SEAM is supported as an **additional third-party audio-only AI music detector**; Firebase remains in the loop. Cohen still uses Firebase config, anonymous auth, Firestore `knownVideos`/`knownChannels`, anonymous `reports`, local verdict cache, and **Firebase AI Logic as fallback**. The SEAM key is held by a **Firebase Cloud Function proxy**, not by the Chrome extension.
+
+1. Generate a SEAM key in the SEAM console. Keys start `seam_sk_`. Do **not** paste it into this repo, `src/config/firebase.local.ts`, `dist/`, Chrome storage, logs, or `.env.example`.
+2. `cd functions && npm install && cd ..`
+3. `firebase login` and `firebase use <your-firebase-project-id>`
+4. `firebase functions:secrets:set SEAM_API_KEY` → paste the generated `seam_sk_...` when prompted. Store the name `SEAM_API_KEY`, not the key itself, in any file.
+5. `firebase deploy --only functions`
+6. Set the **non-secret** proxy URL in gitignored `src/config/firebase.local.ts`:
+   ```ts
+   export const SEAM_PROXY_URL = 'https://us-central1-YOUR_PROJECT.cloudfunctions.net/seamScan';
+   ```
+   `SEAM_PROXY_URL` is not an API key.
+7. Rebuild `npm run check`, reload `dist/`, hard-refresh a track.
+
+**Firebase Spark note:** the scaffolded `functions/seamScan` Cloud Function needs a Firebase backend; Cloud Functions for Firebase deployment requires the **Blaze** plan. Without a Firebase-hosted (or other secure server-side) proxy, a Chrome extension cannot safely hold a SEAM API key. Firebase Spark Firestore/AI Logic usage can remain otherwise unchanged.
+
 ## How it works
 
 ```

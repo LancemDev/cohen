@@ -174,7 +174,7 @@ export function mergeVerdicts(base: Verdict, model: Verdict, settings: Settings)
     fused = Math.min(fused, Math.max(logit(0.42), baseLogOdds * 0.7));
   }
 
-  const score = clamp(sigmoid(fused) * 100, 0, 100);
+  let score = clamp(sigmoid(fused) * 100, 0, 100);
 
   const agree = base.aiScore >= 50 === model.aiScore >= 50;
   let confidence = agree
@@ -183,7 +183,15 @@ export function mergeVerdicts(base: Verdict, model: Verdict, settings: Settings)
 
   if (strongAiDisclosure) confidence = Math.max(confidence, 0.82);
 
-  const label = labelForScore(score, confidence, settings, strongAiDisclosure);
+  // SEAM has its own audio-only AI-music threshold. Preserve its advisory
+  // verdict rather than diluting it into a neutral metadata baseline, while
+  // still fusing its evidence with Firebase shared-list/metadata evidence.
+  const seamAi = model.label === 'ai' && model.model?.startsWith('seam:') === true;
+  if (seamAi) confidence = Math.max(confidence, 0.75);
+  const hardAi = strongAiDisclosure || seamAi;
+  if (hardAi) score = Math.max(score, settings.aiThreshold);
+
+  const label = labelForScore(score, confidence, settings, hardAi);
 
   const reasons = dedupeStrings([...model.reasons, ...base.reasons]).slice(0, 6);
   if (strongAiDisclosure) {

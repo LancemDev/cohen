@@ -19,6 +19,9 @@ export const firebaseConfig: FirebaseOptions = {
 export const APP_CHECK_DEBUG_TOKEN: string | boolean = false;
 export const RECAPTCHA_ENTERPRISE_SITE_KEY = 'YOUR_RECAPTCHA_ENTERPRISE_SITE_KEY';
 
+// Not secret. URL of the Firebase Cloud Function that holds the SEAM API key.
+export const SEAM_PROXY_URL = '';
+
 export function isFirebaseConfigured(): boolean {
   return Object.values(firebaseConfig).every(
     (value) => typeof value === 'string' && value.length > 0 && !value.startsWith('YOUR_'),
