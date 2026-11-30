@@ -1,5 +1,6 @@
 import { buildHeuristicVerdict, fingerprintMetadata, mergeVerdicts } from '../signals/verdict';
 import { isFirebaseConfigured } from '../config/firebase';
+import { lookupKnownEntity, reportVerdict } from '../ai/known';
 import { log, setDebugLogging, sleep } from '../utils/core';
 import { onBackgroundMessage } from '../utils/messaging';
 import {
@@ -61,6 +62,18 @@ onBackgroundMessage(async (message: BackgroundMessage, sender) => {
       const verdict = await overrideVerdict(message.videoId, message.label);
       return { ok: true, verdict };
     }
+    case 'REPORT_VERDICT': {
+      try {
+        const reported = await reportVerdict(message.metadata, message.verdict);
+        return reported
+          ? { ok: true }
+          : { ok: false, error: 'Firebase is not configured' };
+      } catch (err) {
+        const error = err instanceof Error ? err.message : String(err);
+        log.warn('report failed', error);
+        return { ok: false, error };
+      }
+    }
     case 'TRUST_CHANNEL': {
       const trust = await setChannelTrust(message.channelId, message.trusted);
       return { ok: true, trust };
@@ -105,7 +118,19 @@ async function classifyTrack(
   try {
     const channelTrust = await getChannelTrustFor(metadata.channelId);
     const channelReputation = await getChannelReputationFor(metadata.channelId);
-    const heuristic = buildHeuristicVerdict(metadata, settings, audioFeatures, channelTrust, channelReputation);
+    const known =
+      isFirebaseConfigured() && metadata.isMusicCategory !== false
+        ? await lookupKnownEntity(metadata)
+        : null;
+    if (known?.error) log.warn(known.error);
+    const heuristic = buildHeuristicVerdict(
+      metadata,
+      settings,
+      audioFeatures,
+      channelTrust,
+      channelReputation,
+      known,
+    );
     heuristic.stage = audioFeatures ? 'audio' : 'metadata';
 
     // Hard trust/block decisions short-circuit.
@@ -259,7 +284,19 @@ async function deepScan(
 
     const channelTrust = await getChannelTrustFor(metadata.channelId);
     const channelReputation = await getChannelReputationFor(metadata.channelId);
-    const heuristic = buildHeuristicVerdict(metadata, settings, capture.features, channelTrust, channelReputation);
+    const known =
+      isFirebaseConfigured() && metadata.isMusicCategory !== false
+        ? await lookupKnownEntity(metadata)
+        : null;
+    if (known?.error) log.warn(known.error);
+    const heuristic = buildHeuristicVerdict(
+      metadata,
+      settings,
+      capture.features,
+      channelTrust,
+      channelReputation,
+      known,
+    );
     heuristic.stage = 'deep';
     if (channelTrust) {
       await putVerdict(heuristic, settings.cacheTtlHours);

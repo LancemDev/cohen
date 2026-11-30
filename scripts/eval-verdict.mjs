@@ -107,6 +107,31 @@ try {
     );
   }
 
+  const knownCases = [
+    { name: 'known video: AI', known: { video: { label: 'ai' }, channel: null }, expect: 'ai' },
+    { name: 'known channel: AI', known: { video: null, channel: { label: 'ai' } }, expect: 'ai' },
+    { name: 'known video: human', known: { video: { label: 'human' }, channel: null }, expect: 'human' },
+    { name: 'known channel: human', known: { video: null, channel: { label: 'human' } }, expect: 'human' },
+  ];
+
+  console.log('\nShared-list cases');
+  for (const testCase of knownCases) {
+    const verdict = buildHeuristicVerdict(
+      { ...base, title: 'Some Song' },
+      settings,
+      undefined,
+      null,
+      null,
+      testCase.known,
+    );
+    const ok = verdict.label === testCase.expect;
+    if (!ok) failures += 1;
+    console.log(
+      `${ok ? 'PASS' : 'FAIL'}  ${testCase.name.padEnd(30)} ${verdict.label.padEnd(10)} ` +
+        `${String(verdict.aiScore).padStart(3)}  ${(verdict.confidence * 100).toFixed(0)}%`,
+    );
+  }
+
   const mergeCases = [
     {
       name: 'disclosure + uncertain model',

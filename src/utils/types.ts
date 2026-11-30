@@ -151,6 +151,7 @@ export type BackgroundMessage =
   | { type: 'SET_SETTINGS'; settings: Partial<Settings> }
   | { type: 'CLEAR_CACHE' }
   | { type: 'OVERRIDE_VERDICT'; videoId: string; label: VerdictLabel }
+  | { type: 'REPORT_VERDICT'; metadata: TrackMetadata; verdict: Verdict }
   | { type: 'TRUST_CHANNEL'; channelId: string; trusted: boolean }
   | { type: 'PING' };
 

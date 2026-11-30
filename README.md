@@ -27,6 +27,7 @@ Cohen is a personal filter, not a judge. It shows its evidence, exposes its conf
 - Deep-scans a track's audio on demand, with a short local clip and an optional cloud escalation.
 - Remembers verdicts and lets you mark a channel as trusted or blocked, with channel rules managed in settings.
 - Learns a local channel reputation: channels that repeatedly produce confident AI verdicts make their next undisclosed uploads easier to flag.
+- Reads Cohen's curated shared lists from Firestore (known videos and known channels) and contributes anonymous reports when you override a verdict.
 - Works offline for the on-device path once the model is available.
 
 Direct provenance disclosures such as “made with Suno” or “AI-generated” are authoritative: they cannot be averaged away by an uncertain model.
@@ -79,6 +80,7 @@ Capture is speaker-silent: the gate mutes the element, and the probe stream is o
 - On-device inference sends nothing off the machine.
 - Cloud escalation is opt-in. When it is enabled, metadata can fall back to the cloud and the short WAV clip from a probe or deep scan can be uploaded.
 - Verdicts and settings are stored in `chrome.storage.local`; nothing is synced by default.
+- Shared-list reads use an anonymous Firebase uid. Manual overrides are written as anonymous reports (video ID, channel ID, label, score, reasons). No account or email is required.
 
 ## Status
 
@@ -128,6 +130,43 @@ Automatic classification times out after 45 seconds and deep scans after 120 sec
 4. For local development, use the App Check debug provider and register the debug token in the Firebase console.
 
 Cloud features stay disabled until a config is present. Cohen degrades to heuristic classification rather than failing closed.
+
+### Shared lists (Firestore)
+
+Cohen reads two curated collections before classification:
+
+- `knownVideos/{videoId}` → `label: "ai" | "human" | "uncertain"`, optional `confidence`, `source`
+- `knownChannels/{channelId}` → `label`, optional `confidence`, `aiCount`, `humanCount`
+
+It signs in anonymously, so the rules can require `request.auth != null` without asking the user to create an account. Manual overrides write an anonymous document to `reports/{autoId}`.
+
+Suggested rules:
+
+```js
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+
+    match /knownVideos/{videoId} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+    match /knownChannels/{channelId} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+    match /reports/{reportId} {
+      allow create: if signedIn()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.label in ['ai', 'human', 'uncertain'];
+      allow read, update, delete: if false;
+    }
+  }
+}
+```
+
+Keep Firestore App Check **unenforced** until the service worker has a working attestation provider. AI Logic App Check can remain enforced.
 
 Firebase AI Logic now enforces App Check. For local development, register the debug token from `src/config/firebase.local.ts` under **App Check → Apps → Manage debug tokens**; keep the token out of version control. If model calls fall back to heuristics, the badge and popup report `model unavailable`, and the options diagnostics show the underlying error.
 

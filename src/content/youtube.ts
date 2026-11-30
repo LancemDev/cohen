@@ -249,6 +249,13 @@ async function overrideVerdict(label: 'human' | 'ai' | 'uncertain' | 'unverified
     currentVerdict = response.verdict;
     if (settings) setBadgeVerdict(response.verdict, settings);
     applyVerdictActions(response.verdict);
+    if (currentMetadata) {
+      void sendMessage({
+        type: 'REPORT_VERDICT',
+        metadata: currentMetadata,
+        verdict: response.verdict,
+      } as BackgroundMessage).catch((err) => log.warn('report failed', err));
+    }
   }
 }
 

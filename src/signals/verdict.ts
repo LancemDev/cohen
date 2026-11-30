@@ -3,6 +3,11 @@ import type { AudioFeatures, Settings, SignalEvidence, TrackMetadata, Verdict, V
 import { clamp, hashString } from '../utils/core';
 import { ALGORITHM_VERSION } from './version';
 
+export interface KnownEntities {
+  video?: { label: 'ai' | 'human' | 'uncertain'; confidence?: number } | null;
+  channel?: { label: 'ai' | 'human' | 'uncertain'; confidence?: number } | null;
+}
+
 const PRIOR_LOG_ODDS = -0.35;
 const METADATA_CAP = 2.6;
 const AUDIO_CAP = 0.5;
@@ -14,6 +19,7 @@ export function buildHeuristicVerdict(
   audioFeatures?: AudioFeatures,
   channelTrust?: 'trusted' | 'blocked' | null,
   channelReputation?: { ai: number; human: number; lastAt: number } | null,
+  knownEntities?: KnownEntities | null,
 ): Verdict {
   if (channelTrust === 'trusted') {
     return trustedVerdict(metadata, 'Channel is on your trusted list.');
@@ -47,6 +53,44 @@ export function buildHeuristicVerdict(
     }
   }
 
+  const knownVideo = knownEntities?.video ?? null;
+  const knownChannel = knownEntities?.channel ?? null;
+  if (knownVideo?.label === 'ai') {
+    evidence.push({
+      id: 'known-video-ai',
+      label: 'Shared list',
+      detail: 'This video is marked as AI-generated in Cohen’s shared list.',
+      weight: 0.85,
+      source: 'cache',
+      strong: true,
+    });
+  } else if (knownVideo?.label === 'human') {
+    evidence.push({
+      id: 'known-video-human',
+      label: 'Shared list',
+      detail: 'This video is marked as human-made in Cohen’s shared list.',
+      weight: -0.9,
+      source: 'cache',
+    });
+  } else if (knownChannel?.label === 'ai') {
+    evidence.push({
+      id: 'known-channel-ai',
+      label: 'Shared list',
+      detail: 'This channel is marked as AI music in Cohen’s shared list.',
+      weight: 0.7,
+      source: 'cache',
+      strong: true,
+    });
+  } else if (knownChannel?.label === 'human') {
+    evidence.push({
+      id: 'known-channel-human',
+      label: 'Shared list',
+      detail: 'This channel is marked as human-made in Cohen’s shared list.',
+      weight: -0.6,
+      source: 'cache',
+    });
+  }
+
   const strongAiDisclosure = hasStrongAiDisclosure(evidence);
   let score = scoreFromEvidence(evidence, audioFeatures);
   let confidence = confidenceFromEvidence(evidence, audioFeatures, strongAiDisclosure);
@@ -58,7 +102,24 @@ export function buildHeuristicVerdict(
     confidence = Math.max(confidence, 0.82);
   }
 
-  let label = labelForScore(score, confidence, settings, strongAiDisclosure);
+  // Curated shared-list entries outrank local inference. A human entry on the
+  // exact video is authoritative; a channel-level entry is strong but soft.
+  if (knownVideo?.label === 'human') {
+    score = Math.min(score, 10);
+    confidence = Math.max(confidence, 0.95);
+  } else if (knownVideo?.label === 'ai') {
+    score = Math.max(score, 95);
+    confidence = Math.max(confidence, 0.95);
+  } else if (knownChannel?.label === 'human') {
+    score = Math.min(score, 35);
+    confidence = Math.max(confidence, 0.75);
+  } else if (knownChannel?.label === 'ai') {
+    score = Math.max(score, 86);
+    confidence = Math.max(confidence, 0.8);
+  }
+
+  const hardAi = strongAiDisclosure && knownVideo?.label !== 'human';
+  let label = labelForScore(score, confidence, settings, hardAi);
 
   const reasons = evidence
     .slice()
@@ -96,7 +157,7 @@ export function mergeVerdicts(base: Verdict, model: Verdict, settings: Settings)
   const evidence = dedupe([...base.evidence, ...model.evidence]);
   const strongAiDisclosure = hasStrongAiDisclosure(base.evidence);
   const strongHumanEvidence = base.evidence.some(
-    (e) => e.source === 'metadata' && e.weight <= -0.18 && !strongAiDisclosure,
+    (e) => (e.source === 'metadata' || e.source === 'cache') && e.weight <= -0.18 && !strongAiDisclosure,
   );
 
   const baseLogOdds = logit(base.aiScore / 100);
@@ -148,7 +209,9 @@ export function mergeVerdicts(base: Verdict, model: Verdict, settings: Settings)
 }
 
 export function hasStrongAiDisclosure(evidence: SignalEvidence[]): boolean {
-  return evidence.some((e) => e.source === 'metadata' && e.strong === true);
+  return evidence.some(
+    (e) => (e.source === 'metadata' || e.source === 'cache') && e.strong === true,
+  );
 }
 
 function audioEvidence(f: AudioFeatures): SignalEvidence[] {
